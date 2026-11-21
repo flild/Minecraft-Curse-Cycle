@@ -67,12 +67,16 @@ public class SimonSaysGameTest implements FabricGameTest {
     private static long age(ServerPlayerEntity p) {
         return Integer.toUnsignedLong(p.getServer().getTicks() - (Integer) get(session(p), "start"));
     }
-    private static Object command(ServerPlayerEntity p, Action action) {
+    private static Object randomCommand(ServerPlayerEntity p) {
         var s = session(p);
         set(s, "action", null); set(s, "next", age(p));
         set(s, "lastTick", p.getServer().getTicks() - 1);
         SimonSaysChallenge.tick(p.getServer()); // Real selection, snapshot, scheduling and HUD delivery.
         if (get(s, "action") == null) throw new AssertionError("Command not issued");
+        return s;
+    }
+    private static Object command(ServerPlayerEntity p, Action action) {
+        var s = randomCommand(p);
         set(s, "action", action); // Deterministic coverage of each possible randomly chosen action.
         SimonSaysChallenge.sync(p);
         return s;
@@ -99,6 +103,58 @@ public class SimonSaysGameTest implements FabricGameTest {
         return result;
     }
 
+    private static void checkUniformSelection(TestContext c, ChallengeScenario scenario, ServerPlayerEntity p,
+                                              Set<Action> expected, long seed) {
+        var available = SimonSaysChallenge.availableActions(p);
+        c.assertEquals(expected, new HashSet<>(available), "Exact eligible command pool");
+        c.assertEquals(expected.size(), available.size(), "No duplicate entries weighting a command");
+        var counts = new EnumMap<Action, Integer>(Action.class);
+        expected.forEach(action -> counts.put(action, 0));
+        int expectedCount = 2_000;
+        int samples = expected.size() * expectedCount;
+        // Seed once, then exercise production tick/issue/RNG without replacing its chosen action.
+        p.getRandom().setSeed(seed);
+        for (int i = 0; i < samples; i++) {
+            var action = (Action) get(randomCommand(p), "action");
+            c.assertTrue(expected.contains(action), "Only eligible commands may be selected: " + action);
+            counts.merge(action, 1, Integer::sum);
+            if (i % 128 == 0) packets(scenario.channel(p));
+        }
+        packets(scenario.channel(p));
+        double chiSquared = 0;
+        for (var count : counts.values()) {
+            double delta = count - expectedCount;
+            chiSquared += delta * delta / expectedCount;
+        }
+        // Conservative bound for 10-17 degrees of freedom; fixed seeds keep this reproducible.
+        c.assertTrue(chiSquared < 80, "Command frequencies deviate from uniform: " + counts + "; chi2=" + chiSquared);
+        System.out.println("SIMON_RANDOM samples=" + samples + " seed=" + seed
+                + " chi2=" + chiSquared + " counts=" + counts);
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "simon_random", tickLimit = 40)
+    public void randomSelectionIsUniformAcrossFullAndRestrictedCommandPools(TestContext c) {
+        try (var s = new ChallengeScenario(c)) {
+            var p = ready(s);
+            var cow = target(p);
+            try {
+                var expected = EnumSet.allOf(Action.class);
+                checkUniformSelection(c, s, p, expected, 0x51A0A18L);
+
+                p.getInventory().clear();
+                expected.removeAll(EnumSet.of(Action.SWAP, Action.SWAP_CROUCH));
+                checkUniformSelection(c, s, p, expected, 0x51A0A16L);
+
+                cow.discard();
+                s.activate("double_challenge:simon_says,no_jumping");
+                p.getHungerManager().setFoodLevel(6);
+                expected.removeAll(EnumSet.of(Action.JUMP, Action.DOUBLE_JUMP, Action.JUMP_TURN,
+                        Action.SPRINT, Action.KILL));
+                checkUniformSelection(c, s, p, expected, 0x51A0A11L);
+            } finally { cow.discard(); }
+        } c.complete();
+    }
+
     @GameTest(templateName = EMPTY_STRUCTURE, batchId = "simon_jump", tickLimit = 40)
     public void successfulJumpOnlyAfterCommandAndWithinInclusiveDeadline(TestContext c) {
         try (var s = new ChallengeScenario(c)) {
@@ -111,9 +167,9 @@ public class SimonSaysGameTest implements FabricGameTest {
             deadline(p, 300); p.jump(); pending(c, phase, false);
             c.assertEquals(20F, p.getHealth(), "Jump on last allowed tick succeeds");
             phase = command(p, Action.JUMP); deadline(p, 301); p.jump();
-            c.assertEquals(16F, p.getHealth(), "Late jump does not undo penalty");
+            c.assertEquals(12F, p.getHealth(), "Late jump does not undo eight-HP penalty");
             for (int i = 0; i < 5; i++) step(p);
-            c.assertEquals(16F, p.getHealth(), "Exactly one penalty");
+            c.assertEquals(12F, p.getHealth(), "Exactly one eight-HP penalty");
         } c.complete();
     }
 
@@ -175,10 +231,10 @@ public class SimonSaysGameTest implements FabricGameTest {
             c.assertEquals(2F, p.getAbsorptionAmount(), "Absorption control is present before damage");
             deadline(p, 300); c.assertEquals(20F, p.getHealth(), "Not expired at exact deadline");
             deadline(p, 301);
-            c.assertEquals(18F, p.getHealth(), "Four damage after defences and absorption");
+            c.assertEquals(14F, p.getHealth(), "Eight damage bypasses defences; two HP absorbed");
             c.assertEquals(0F, p.getAbsorptionAmount(), "Absorption consumed normally");
             SimonSaysChallenge.tick(p.getServer()); step(p);
-            c.assertEquals(18F, p.getHealth(), "Repeated dispatch cannot repeat penalty");
+            c.assertEquals(14F, p.getHealth(), "Repeated dispatch cannot repeat penalty");
         } c.complete();
     }
 
@@ -251,12 +307,12 @@ public class SimonSaysGameTest implements FabricGameTest {
             p.setSneaking(true); for (int i = 0; i < 40; i++) step(p);
             pending(c, first, false); pending(c, second, true);
             deadline(other, 10000); pending(c, second, false);
-            c.assertEquals(16F, other.getHealth(), "Large skipped window still imposes only one penalty");
+            c.assertEquals(12F, other.getHealth(), "Large skipped window still imposes only one eight-HP penalty");
             c.assertEquals(20F, p.getHealth(), "Another player's miss does not damage successful player");
             long next = (Long) get(second, "next");
             SimonSaysChallenge.sync(other); SimonSaysChallenge.sync(other);
             c.assertEquals(next, get(second, "next"), "Repeated sync cannot postpone next command");
-            step(other); c.assertEquals(16F, other.getHealth(), "No old misses replayed");
+            step(other); c.assertEquals(12F, other.getHealth(), "No old misses replayed");
         } c.complete();
     }
 
@@ -318,7 +374,7 @@ public class SimonSaysGameTest implements FabricGameTest {
             p.setPitch(59); step(p); pending(c, phase, true);
             p.setPitch(60); for (int i = 0; i < 20; i++) step(p); pending(c, phase, false);
             phase = command(p, Action.LOOK_UP); p.setPitch(90); deadline(p, 301);
-            pending(c, phase, false); c.assertEquals(16F, p.getHealth(), "Wrong direction does not succeed");
+            pending(c, phase, false); c.assertEquals(12F, p.getHealth(), "Wrong direction does not succeed");
         } c.complete();
     }
 
@@ -342,7 +398,7 @@ public class SimonSaysGameTest implements FabricGameTest {
                     pending(c, session(p), false);
                     var late = command(p, Action.SWING); deadline(p, 301);
                     p.networkHandler.onHandSwing(new HandSwingC2SPacket(Hand.MAIN_HAND));
-                    pending(c, late, false); c.assertEquals(16F, p.getHealth(), "Late swing cannot undo penalty");
+                    pending(c, late, false); c.assertEquals(12F, p.getHealth(), "Late swing cannot undo penalty");
                     c.complete();
                 } finally { s.close(); }
             });
@@ -458,6 +514,43 @@ public class SimonSaysGameTest implements FabricGameTest {
         return mob;
     }
 
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "simon_kill_radius", tickLimit = 40)
+    public void killTargetSearchIncludesFortyEightBlocksAndCancelsBeyondSphericalBoundary(TestContext c) {
+        try (var s = new ChallengeScenario(c)) {
+            var p = ready(s);
+            var cow = target(p);
+            try {
+                cow.setPosition(p.getPos().add(32, 0, 0));
+                c.assertTrue(SimonSaysChallenge.availableActions(p).contains(Action.KILL),
+                        "Visible target beyond the old sixteen-block radius permits kill task");
+                cow.setInvulnerable(true);
+                c.assertFalse(SimonSaysChallenge.availableActions(p).contains(Action.KILL),
+                        "Wider radius still excludes invulnerable targets");
+                cow.setInvulnerable(false);
+
+                cow.setPosition(p.getPos().add(48, 0, 0));
+                c.assertTrue(SimonSaysChallenge.availableActions(p).contains(Action.KILL),
+                        "Target at exactly forty-eight blocks is included");
+                var phase = command(p, Action.KILL); step(p); pending(c, phase, true);
+                cow.setPosition(p.getPos().add(48.01, 0, 0));
+                c.assertFalse(SimonSaysChallenge.availableActions(p).contains(Action.KILL),
+                        "Target just outside forty-eight blocks is excluded");
+                step(p); pending(c, phase, false);
+                c.assertEquals(20F, p.getHealth(), "Losing the only target cancels without penalty");
+
+                cow.setPosition(p.getPos().add(36, 0, 36));
+                c.assertFalse(SimonSaysChallenge.availableActions(p).contains(Action.KILL),
+                        "A target inside the search box but outside the sphere is excluded");
+                cow.setPosition(p.getPos().add(0, 48, 0));
+                c.assertTrue(SimonSaysChallenge.availableActions(p).contains(Action.KILL),
+                        "Radius also includes vertical distance");
+                cow.setPosition(p.getPos().add(0, 48.01, 0));
+                c.assertFalse(SimonSaysChallenge.availableActions(p).contains(Action.KILL),
+                        "Vertical targets beyond the radius are excluded");
+            } finally { cow.discard(); }
+        } c.complete();
+    }
+
     @GameTest(templateName = EMPTY_STRUCTURE, batchId = "simon_kill", tickLimit = 40)
     public void killRequiresActualFinalBlowByOwnerWithinWindow(TestContext c) {
         var before = new HashSet<UUID>(); c.getWorld().iterateEntities().forEach(e -> before.add(e.getUuid()));
@@ -477,11 +570,11 @@ public class SimonSaysGameTest implements FabricGameTest {
             c.assertEquals(20F, p.getHealth(), "Owner's real kill succeeds on inclusive last tick");
             cow = target(p); phase = command(p, Action.KILL); deadline(p, 301);
             cow.damage(p.getDamageSources().playerAttack(p), 100);
-            pending(c, phase, false); c.assertEquals(16F, p.getHealth(), "Late kill cannot undo penalty");
+            pending(c, phase, false); c.assertEquals(12F, p.getHealth(), "Late kill cannot undo penalty");
             cow = target(p); s.activate("double_challenge:simon_says,pacifist");
             c.assertFalse(SimonSaysChallenge.availableActions(p).contains(Action.KILL), "Pacifist excludes kill task");
             s.activate(ID); phase = command(p, Action.KILL); cow.discard(); step(p);
-            pending(c, phase, false); c.assertEquals(16F, p.getHealth(), "Losing the only target cancels without penalty");
+            pending(c, phase, false); c.assertEquals(12F, p.getHealth(), "Losing the only target cancels without penalty");
         } finally {
             var cleanup = new ArrayList<net.minecraft.entity.Entity>();
             c.getWorld().iterateEntities().forEach(e -> { if (!before.contains(e.getUuid()) && !(e instanceof ServerPlayerEntity)) cleanup.add(e); });
@@ -559,7 +652,7 @@ public class SimonSaysGameTest implements FabricGameTest {
             c.assertEquals(20F, p.getHealth(), "Accepted chat succeeds on last tick");
             phase = command(p, Action.CROUCH); step(p); chat(p, "wrong task"); pending(c, phase, true);
             phase = command(p, Action.CHAT); deadline(p, 301); chat(p, "too late");
-            pending(c, phase, false); c.assertEquals(16F, p.getHealth(), "Late chat cannot undo penalty");
+            pending(c, phase, false); c.assertEquals(12F, p.getHealth(), "Late chat cannot undo penalty");
             phase = command(p, Action.CHAT); step(p); s.state.beginActivation();
             chat(p, "old activation"); pending(c, phase, true);
         } c.complete();
@@ -596,7 +689,7 @@ public class SimonSaysGameTest implements FabricGameTest {
             c.assertEquals(Long.MAX_VALUE, get(phase, "next"), "Issuing command stops waiting clock");
 
             command(p, Action.CHAT); advanceAge(p, 301);
-            pending(c, phase, false); c.assertEquals(16F, p.getHealth(), "Expired command penalized once");
+            pending(c, phase, false); c.assertEquals(12F, p.getHealth(), "Expired command penalized once");
             c.assertEquals(age(p) + (Integer) get(phase, "waitDuration"), get(phase, "next"),
                     "Failure starts a full fresh wait");
 
@@ -604,7 +697,7 @@ public class SimonSaysGameTest implements FabricGameTest {
             pending(c, phase, false);
             c.assertEquals(age(p) + (Integer) get(phase, "waitDuration"), get(phase, "next"),
                     "Unavailable command starts a full fresh wait after cancellation");
-            c.assertEquals(16F, p.getHealth(), "Cancellation has no penalty");
+            c.assertEquals(12F, p.getHealth(), "Cancellation has no penalty");
         } c.complete();
     }
 

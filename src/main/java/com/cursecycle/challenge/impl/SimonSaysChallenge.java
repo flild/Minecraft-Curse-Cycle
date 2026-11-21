@@ -26,6 +26,7 @@ public final class SimonSaysChallenge extends Challenge {
     public static final String ID = "simon_says";
     public static final int MIN_INTERVAL = 150, MAX_INTERVAL = 600, WINDOW = 300, STOP_TICKS = 40;
     public static final int HOLD_TICKS = 20, CROUCH_TICKS = 40, SWINGS = 3;
+    public static final int KILL_TARGET_RADIUS = 48;
     public static final RegistryKey<DamageType> DAMAGE_TYPE = RegistryKey.of(RegistryKeys.DAMAGE_TYPE,
             Identifier.of("cursecycle", ID));
     private static final Map<MinecraftServer, Map<UUID, Session>> SESSIONS = new HashMap<>();
@@ -37,7 +38,7 @@ public final class SimonSaysChallenge extends Challenge {
     public SimonSaysChallenge() {
         super(ID, "Саймон говорит",
                 "Делай что говорят",
-                "Выполни команду Саймона за 15 секунд, иначе потеряешь два сердца.",
+                "Выполни команду Саймона за 15 секунд, иначе потеряешь здоровье.",
                 ChallengeDifficulty.MEDIUM, ChallengeScope.GLOBAL);
     }
 
@@ -123,8 +124,9 @@ public final class SimonSaysChallenge extends Challenge {
         }
         actions.add(Action.LOOK_UP_DOWN);
         if (!ChallengeActivity.active(p, "pacifist") && !p.getServerWorld().getEntitiesByClass(
-                LivingEntity.class, p.getBoundingBox().expand(16), target -> killTarget(p, target)
-                        && target.isAlive() && !target.isInvulnerable() && p.squaredDistanceTo(target) <= 256
+                LivingEntity.class, p.getBoundingBox().expand(KILL_TARGET_RADIUS), target -> killTarget(p, target)
+                        && target.isAlive() && !target.isInvulnerable()
+                        && p.squaredDistanceTo(target) <= KILL_TARGET_RADIUS * KILL_TARGET_RADIUS
                         && p.canSee(target)).isEmpty())
             actions.add(Action.KILL);
         return actions;
@@ -259,7 +261,7 @@ public final class SimonSaysChallenge extends Challenge {
                 // Before damage: callbacks may kill, teleport or stop this challenge.
                 result(s, SimonSaysStatePayload.FAILURE);
                 p.playSoundToPlayer(SoundEvents.BLOCK_NOTE_BLOCK_BASS.value(), SoundCategory.PLAYERS, 0.8F, 0.6F);
-                p.damage(new DamageSource(p.getRegistryManager().get(RegistryKeys.DAMAGE_TYPE).entryOf(DAMAGE_TYPE)), 4F);
+                p.damage(new DamageSource(p.getRegistryManager().get(RegistryKeys.DAMAGE_TYPE).entryOf(DAMAGE_TYPE)), 8F);
                 continue;
             }
             boolean success = switch (s.action) {

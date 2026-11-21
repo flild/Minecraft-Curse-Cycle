@@ -80,7 +80,6 @@ public final class BloodTributeChallenge extends Challenge {
         records(state).put(player.getUuidAsString(), fresh());
         state.markDirty();
         sync(player);
-        player.sendMessage(Text.translatable("text.cursecycle.blood_tribute.paid", KILL_INTERVAL_SECONDS).formatted(Formatting.GREEN), false);
     }
     /** Always registered, including while disabled. Once per actual server tick, not per onTick invocation. */
     public static void tick(MinecraftServer server) {

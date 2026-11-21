@@ -193,8 +193,7 @@ public class BloodTributeGameTest implements FabricGameTest {
             c.assertEquals(16F, p.getHealth(), "Exactly one penalty at next boundary");
             a.kill(a.mob(EntityType.COW), p.getDamageSources().playerAttack(p));
             c.assertEquals(BloodTributeChallenge.INTERVAL, record(p).getInt("remaining"), "Kill clears debt immediately");
-            c.assertTrue(messages(a.s, p).stream().anyMatch(t -> t.getKey().endsWith(".paid")
-                    && t.getArgs()[0].equals(BloodTributeChallenge.KILL_INTERVAL_SECONDS)), "Payment message uses configured interval");
+            c.assertTrue(messages(a.s, p).isEmpty(), "Kill resets timer without chat messages");
             for (int i = 0; i < 80; i++) step(p);
             c.assertEquals(16F, p.getHealth(), "No further penalty or healing after payment");
             c.assertFalse(record(p).getBoolean("warned"), "New interval can warn again");
