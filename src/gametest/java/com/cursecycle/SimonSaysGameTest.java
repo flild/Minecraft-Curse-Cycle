@@ -9,6 +9,9 @@ import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.entity.EntityType;
+import net.minecraft.entity.mob.MobEntity;
+import net.minecraft.entity.projectile.ArrowEntity;
 import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
@@ -22,6 +25,8 @@ import net.minecraft.network.RegistryByteBuf;
 import net.minecraft.network.message.MessageType;
 import net.minecraft.network.message.SignedMessage;
 import net.minecraft.network.packet.s2c.common.CustomPayloadS2CPacket;
+import net.minecraft.network.packet.s2c.play.PlaySoundS2CPacket;
+import net.minecraft.sound.SoundEvents;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.test.GameTest;
 import net.minecraft.test.TestContext;
@@ -99,12 +104,13 @@ public class SimonSaysGameTest implements FabricGameTest {
         try (var s = new ChallengeScenario(c)) {
             var p = ready(s);
             p.jump(); var phase = command(p, Action.JUMP); step(p); pending(c, phase, true);
+            p.setSprinting(true); p.jump(); pending(c, phase, true); p.setSprinting(false);
             p.getAttributeInstance(EntityAttributes.GENERIC_JUMP_STRENGTH).setBaseValue(0);
             p.jump(); pending(c, phase, true);
             p.getAttributeInstance(EntityAttributes.GENERIC_JUMP_STRENGTH).setBaseValue(.42);
-            deadline(p, 100); p.jump(); pending(c, phase, false);
+            deadline(p, 300); p.jump(); pending(c, phase, false);
             c.assertEquals(20F, p.getHealth(), "Jump on last allowed tick succeeds");
-            phase = command(p, Action.JUMP); deadline(p, 101); p.jump();
+            phase = command(p, Action.JUMP); deadline(p, 301); p.jump();
             c.assertEquals(16F, p.getHealth(), "Late jump does not undo penalty");
             for (int i = 0; i < 5; i++) step(p);
             c.assertEquals(16F, p.getHealth(), "Exactly one penalty");
@@ -119,19 +125,20 @@ public class SimonSaysGameTest implements FabricGameTest {
             p.networkHandler.onClientCommand(new ClientCommandC2SPacket(p, ClientCommandC2SPacket.Mode.RELEASE_SHIFT_KEY));
             step(p); pending(c, phase, true);
             p.networkHandler.onClientCommand(new ClientCommandC2SPacket(p, ClientCommandC2SPacket.Mode.PRESS_SHIFT_KEY));
-            deadline(p, 100); pending(c, phase, false);
-            deadline(p, 101); c.assertEquals(20F, p.getHealth(), "No penalty after success");
+            deadline(p, 261); pending(c, phase, true);
+            for (int i = 0; i < 39; i++) step(p); pending(c, phase, false);
+            deadline(p, 301); c.assertEquals(20F, p.getHealth(), "No penalty after success");
         } c.complete();
     }
 
     @GameTest(templateName = EMPTY_STRUCTURE, batchId = "simon_stop", tickLimit = 40)
-    public void stopRequiresHalfSecondAfterIssueAndResetsOnMovement(TestContext c) {
+    public void stopRequiresTwoSecondsAfterIssueAndResetsOnMovement(TestContext c) {
         try (var s = new ChallengeScenario(c)) {
             var p = ready(s); var phase = command(p, Action.STOP);
-            for (int i = 0; i < 9; i++) step(p);
+            for (int i = 0; i < 39; i++) step(p);
             pending(c, phase, true);
             p.setPosition(p.getX() + .1, p.getY(), p.getZ()); step(p);
-            for (int i = 0; i < 9; i++) step(p);
+            for (int i = 0; i < 39; i++) step(p);
             pending(c, phase, true); step(p); pending(c, phase, false);
             c.assertEquals(20F, p.getHealth(), "Standing still succeeds without damage");
         } c.complete();
@@ -166,8 +173,8 @@ public class SimonSaysGameTest implements FabricGameTest {
             p.addStatusEffect(new StatusEffectInstance(StatusEffects.ABSORPTION, 200, 0));
             p.timeUntilRegen = 20; p.setAbsorptionAmount(2);
             c.assertEquals(2F, p.getAbsorptionAmount(), "Absorption control is present before damage");
-            deadline(p, 100); c.assertEquals(20F, p.getHealth(), "Not expired at exact deadline");
-            deadline(p, 101);
+            deadline(p, 300); c.assertEquals(20F, p.getHealth(), "Not expired at exact deadline");
+            deadline(p, 301);
             c.assertEquals(18F, p.getHealth(), "Four damage after defences and absorption");
             c.assertEquals(0F, p.getAbsorptionAmount(), "Absorption consumed normally");
             SimonSaysChallenge.tick(p.getServer()); step(p);
@@ -241,7 +248,7 @@ public class SimonSaysGameTest implements FabricGameTest {
             other.setHealth(20); other.getHungerManager().setFoodLevel(18);
             var first = command(p, Action.CROUCH); var second = command(other, Action.CROUCH);
             c.assertTrue(first != second, "GLOBAL players have separate sessions");
-            p.setSneaking(true); step(p);
+            p.setSneaking(true); for (int i = 0; i < 40; i++) step(p);
             pending(c, first, false); pending(c, second, true);
             deadline(other, 10000); pending(c, second, false);
             c.assertEquals(16F, other.getHealth(), "Large skipped window still imposes only one penalty");
@@ -259,12 +266,12 @@ public class SimonSaysGameTest implements FabricGameTest {
             var p = ready(s);
             var waiting = packets(s.channel(p)).getLast();
             c.assertEquals(SimonSaysStatePayload.WAITING, waiting.phase(), "Timer before first command");
-            c.assertTrue(waiting.remaining() >= 1200 && waiting.remaining() <= 1800, "Full initial interval");
+            c.assertTrue(waiting.remaining() >= 150 && waiting.remaining() <= 600, "Full initial interval");
             command(p, Action.CROUCH);
             var messages = packets(s.channel(p));
             var initial = messages.getLast();
-            c.assertEquals(new SimonSaysStatePayload(SimonSaysStatePayload.COMMAND, "crouch", 100, 100), initial,
-                    "Command and full five-second bar");
+            c.assertEquals(new SimonSaysStatePayload(SimonSaysStatePayload.COMMAND, "crouch", 300, 300), initial,
+                    "Command and full fifteen-second bar");
             var buf = new RegistryByteBuf(Unpooled.buffer(), p.getRegistryManager());
             try {
                 SimonSaysStatePayload.CODEC.encode(buf, initial);
@@ -272,14 +279,14 @@ public class SimonSaysGameTest implements FabricGameTest {
                 c.assertEquals(0, buf.readableBytes(), "HUD codec fully consumed");
             } finally { buf.release(); }
             deadline(p, 5); messages = packets(s.channel(p));
-            c.assertEquals(95, messages.getLast().remaining(), "Quarter-second server clock samples");
+            c.assertEquals(295, messages.getLast().remaining(), "Quarter-second server clock samples");
             SimonSaysChallenge.sync(p);
-            c.assertEquals(95, packets(s.channel(p)).getLast().remaining(), "Sync cannot extend deadline");
-            p.setSneaking(true); step(p);
+            c.assertEquals(295, packets(s.channel(p)).getLast().remaining(), "Sync cannot extend deadline");
+            p.setSneaking(true); for (int i = 0; i < 40; i++) step(p);
             c.assertEquals(SimonSaysStatePayload.SUCCESS, packets(s.channel(p)).getLast().phase(), "Success feedback");
             set(session(p), "resultUntil", age(p)); SimonSaysChallenge.sync(p);
             c.assertEquals(SimonSaysStatePayload.WAITING, packets(s.channel(p)).getLast().phase(), "Result returns to next timer");
-            command(p, Action.CROUCH); deadline(p, 101);
+            command(p, Action.CROUCH); deadline(p, 301);
             c.assertEquals(SimonSaysStatePayload.FAILURE, packets(s.channel(p)).getLast().phase(), "Failure feedback");
             command(p, Action.CROUCH); packets(s.channel(p));
             s.activate("no_sprint");
@@ -293,7 +300,7 @@ public class SimonSaysGameTest implements FabricGameTest {
             var p = ready(s); p.setYaw(350); var phase = command(p, Action.TURN);
             p.setYaw(350 + 360); step(p); pending(c, phase, true);
             p.setYaw(350 + 149); step(p); pending(c, phase, true);
-            p.setYaw(350 - 150); deadline(p, 100); pending(c, phase, false);
+            p.setYaw(350 - 150); deadline(p, 300); pending(c, phase, false);
             c.assertEquals(20F, p.getHealth(), "Turn across zero succeeds at inclusive threshold");
         } c.complete();
     }
@@ -304,32 +311,42 @@ public class SimonSaysGameTest implements FabricGameTest {
             var p = ready(s); p.setPitch(-80); var phase = command(p, Action.LOOK_UP);
             step(p); pending(c, phase, true);
             p.setPitch(-59); step(p); pending(c, phase, true);
-            p.setPitch(-60); step(p); pending(c, phase, false);
+            p.setPitch(-60); for (int i = 0; i < 19; i++) step(p); pending(c, phase, true);
+            step(p); pending(c, phase, false);
             p.setPitch(80); phase = command(p, Action.LOOK_DOWN);
             step(p); pending(c, phase, true);
             p.setPitch(59); step(p); pending(c, phase, true);
-            p.setPitch(60); deadline(p, 100); pending(c, phase, false);
-            phase = command(p, Action.LOOK_UP); p.setPitch(90); deadline(p, 101);
+            p.setPitch(60); for (int i = 0; i < 20; i++) step(p); pending(c, phase, false);
+            phase = command(p, Action.LOOK_UP); p.setPitch(90); deadline(p, 301);
             pending(c, phase, false); c.assertEquals(16F, p.getHealth(), "Wrong direction does not succeed");
         } c.complete();
     }
 
     @GameTest(templateName = EMPTY_STRUCTURE, batchId = "simon_swing", tickLimit = 40)
     public void vanillaSwingPacketOnlyCompletesItsCurrentCommand(TestContext c) {
-        try (var s = new ChallengeScenario(c)) {
-            var p = ready(s);
+        var s = new ChallengeScenario(c); var p = ready(s);
+        try {
             p.networkHandler.onHandSwing(new HandSwingC2SPacket(Hand.MAIN_HAND));
             var phase = command(p, Action.SWING); step(p); pending(c, phase, true);
-            deadline(p, 100);
             p.networkHandler.onHandSwing(new HandSwingC2SPacket(Hand.OFF_HAND));
-            pending(c, phase, false);
-            phase = command(p, Action.CROUCH); step(p);
             p.networkHandler.onHandSwing(new HandSwingC2SPacket(Hand.MAIN_HAND));
             pending(c, phase, true);
-            phase = command(p, Action.SWING); deadline(p, 101);
-            p.networkHandler.onHandSwing(new HandSwingC2SPacket(Hand.MAIN_HAND));
-            pending(c, phase, false); c.assertEquals(16F, p.getHealth(), "Late swing cannot undo penalty");
-        } c.complete();
+            c.runAtTick(2, () -> {
+                p.networkHandler.onHandSwing(new HandSwingC2SPacket(Hand.MAIN_HAND));
+                pending(c, session(p), true);
+            });
+            c.runAtTick(3, () -> {
+                try {
+                    deadline(p, 300);
+                    p.networkHandler.onHandSwing(new HandSwingC2SPacket(Hand.OFF_HAND));
+                    pending(c, session(p), false);
+                    var late = command(p, Action.SWING); deadline(p, 301);
+                    p.networkHandler.onHandSwing(new HandSwingC2SPacket(Hand.MAIN_HAND));
+                    pending(c, late, false); c.assertEquals(16F, p.getHealth(), "Late swing cannot undo penalty");
+                    c.complete();
+                } finally { s.close(); }
+            });
+        } catch (Throwable error) { s.close(); throw error; }
     }
 
     @GameTest(templateName = EMPTY_STRUCTURE, batchId = "simon_double", tickLimit = 40)
@@ -354,35 +371,178 @@ public class SimonSaysGameTest implements FabricGameTest {
     @GameTest(templateName = EMPTY_STRUCTURE, batchId = "simon_walk", tickLimit = 40)
     public void walkingCountsHorizontalStepsButNotTeleportOrVerticalMovement(TestContext c) {
         try (var s = new ChallengeScenario(c)) {
-            var p = ready(s); var phase = command(p, Action.WALK);
+            var p = ready(s); p.setYaw(90); var phase = command(p, Action.WALK);
             p.setPosition(p.getX() + 100, p.getY(), p.getZ()); step(p); pending(c, phase, true);
             p.setPosition(p.getX(), p.getY() + 10, p.getZ()); step(p); pending(c, phase, true);
-            for (int i = 0; i < 5; i++) { p.setPosition(p.getX() + .5, p.getY(), p.getZ()); step(p); }
+            for (int i = 0; i < 12; i++) { p.setPosition(p.getX() - .5, p.getY(), p.getZ()); step(p); }
+            pending(c, phase, true); // Forward running/walking never pays the backwards task.
+            for (int i = 0; i < 9; i++) { p.setPosition(p.getX() + .5, p.getY(), p.getZ()); step(p); }
             pending(c, phase, true);
             p.setPosition(p.getX() + .5, p.getY(), p.getZ()); step(p); pending(c, phase, false);
         } c.complete();
     }
 
     @GameTest(templateName = EMPTY_STRUCTURE, batchId = "simon_sprint", tickLimit = 40)
-    public void sprintNeedsNewStartAndMovementAndMustBePossible(TestContext c) {
+    public void sprintNeedsFreshCrouchAndEightBlocksAndMustBePossible(TestContext c) {
         try (var s = new ChallengeScenario(c)) {
             var p = ready(s); p.setSprinting(true); var phase = command(p, Action.SPRINT);
             p.setPosition(p.getX() + .2, p.getY(), p.getZ()); step(p); pending(c, phase, true);
             p.setSprinting(false); step(p); p.setSprinting(true); step(p); pending(c, phase, true);
-            p.setPosition(p.getX() + .2, p.getY(), p.getZ()); step(p); pending(c, phase, false);
+            p.setSneaking(true); p.setSprinting(false); step(p);
+            p.setSneaking(false); p.setSprinting(true); step(p);
+            for (int i = 0; i < 15; i++) { p.setPosition(p.getX() + .5, p.getY(), p.getZ()); step(p); }
+            pending(c, phase, true);
+            p.setPosition(p.getX() + .5, p.getY(), p.getZ()); step(p); pending(c, phase, false);
             s.activate("double_challenge:simon_says,no_sprint");
             c.assertFalse(SimonSaysChallenge.availableActions(p).contains(Action.SPRINT), "Forbidden sprint is excluded");
             s.activate("double_challenge:simon_says,no_jumping");
             c.assertFalse(SimonSaysChallenge.availableActions(p).contains(Action.DOUBLE_JUMP), "Both jump tasks are excluded");
             s.activate(ID); p.getHungerManager().setFoodLevel(6);
             c.assertFalse(SimonSaysChallenge.availableActions(p).contains(Action.SPRINT), "Too hungry to sprint");
-            c.assertEquals(13, Action.values().length, "Thirteen commands total");
+            c.assertEquals(18, Action.values().length, "Eighteen commands total");
         } c.complete();
     }
 
     private static void chat(ServerPlayerEntity p, String message) {
         p.getServer().getPlayerManager().broadcast(SignedMessage.ofUnsigned(p.getUuid(), message), p,
                 MessageType.params(MessageType.CHAT, p));
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "simon_combos", tickLimit = 40)
+    public void combinationsRequireOrderedFreshActions(TestContext c) {
+        try (var s = new ChallengeScenario(c)) {
+            var p = ready(s); p.setPitch(0); var phase = command(p, Action.LOOK_UP_DOWN);
+            p.setPitch(80); step(p); pending(c, phase, true);
+            p.setPitch(-80); step(p); pending(c, phase, true);
+            p.setPitch(80); step(p); pending(c, phase, false);
+
+            p.setYaw(0); phase = command(p, Action.JUMP_TURN);
+            p.setYaw(180); step(p); pending(c, phase, true);
+            p.setYaw(0); p.jump(); p.setOnGround(false); p.setYaw(180); step(p); pending(c, phase, false);
+
+            p.setOnGround(true); p.setSneaking(false); phase = command(p, Action.SWAP_CROUCH);
+            p.setSneaking(true); step(p); pending(c, phase, true);
+            p.getInventory().selectedSlot = 1; step(p); pending(c, phase, true);
+            p.setSneaking(false); step(p); p.setSneaking(true); step(p); pending(c, phase, false);
+            p.getInventory().clear();
+            c.assertFalse(SimonSaysChallenge.availableActions(p).contains(Action.SWAP_CROUCH), "Empty hotbar excludes item combo");
+
+            s.activate("double_challenge:simon_says,no_jumping");
+            c.assertFalse(SimonSaysChallenge.availableActions(p).contains(Action.JUMP_TURN), "Jump combo respects no_jumping");
+            s.activate("double_challenge:simon_says,auto_jump");
+            c.assertFalse(SimonSaysChallenge.availableActions(p).contains(Action.JUMP), "Automatic jumping cannot earn passive success");
+        } c.complete();
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "simon_sneak", tickLimit = 40)
+    public void sneakWalkRejectsOrdinaryRunningTeleportAndAirborneMovement(TestContext c) {
+        try (var s = new ChallengeScenario(c)) {
+            var p = ready(s); p.setSneaking(false); var phase = command(p, Action.SNEAK_WALK);
+            for (int i = 0; i < 12; i++) { p.setPosition(p.getX() + .5, p.getY(), p.getZ()); step(p); }
+            pending(c, phase, true);
+            p.setSneaking(true); step(p);
+            p.setPosition(p.getX() + 100, p.getY(), p.getZ()); step(p);
+            p.setOnGround(false); p.setPosition(p.getX() + .5, p.getY(), p.getZ()); step(p);
+            pending(c, phase, true); p.setOnGround(true);
+            for (int i = 0; i < 9; i++) { p.setPosition(p.getX() + .5, p.getY(), p.getZ()); step(p); }
+            pending(c, phase, true);
+            p.setPosition(p.getX() + .5, p.getY(), p.getZ()); step(p); pending(c, phase, false);
+        } c.complete();
+    }
+
+    private static MobEntity target(ServerPlayerEntity p) {
+        var mob = EntityType.COW.create(p.getServerWorld());
+        mob.setAiDisabled(true); mob.setNoGravity(true);
+        mob.setPosition(p.getX() + 2, p.getY(), p.getZ());
+        p.getServerWorld().spawnEntity(mob);
+        return mob;
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "simon_kill", tickLimit = 40)
+    public void killRequiresActualFinalBlowByOwnerWithinWindow(TestContext c) {
+        var before = new HashSet<UUID>(); c.getWorld().iterateEntities().forEach(e -> before.add(e.getUuid()));
+        try (var s = new ChallengeScenario(c)) {
+            var p = ready(s); var other = s.player();
+            var cow = target(p);
+            c.assertTrue(SimonSaysChallenge.availableActions(p).contains(Action.KILL), "Nearby visible mob permits kill task");
+            var phase = command(p, Action.KILL); step(p);
+            cow.damage(p.getDamageSources().playerAttack(p), 1); pending(c, phase, true);
+            cow.timeUntilRegen = 0; cow.damage(p.getDamageSources().playerAttack(other), 100); pending(c, phase, true);
+            cow = target(p); cow.setStackInHand(Hand.OFF_HAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+            cow.damage(p.getDamageSources().playerAttack(p), 100); pending(c, phase, true);
+            c.assertTrue(cow.isAlive(), "Totem prevented death");
+            cow.timeUntilRegen = 0; cow.damage(p.getDamageSources().fall(), 100); pending(c, phase, true);
+            cow = target(p); deadline(p, 300);
+            cow.damage(p.getDamageSources().playerAttack(p), 100); pending(c, phase, false);
+            c.assertEquals(20F, p.getHealth(), "Owner's real kill succeeds on inclusive last tick");
+            cow = target(p); phase = command(p, Action.KILL); deadline(p, 301);
+            cow.damage(p.getDamageSources().playerAttack(p), 100);
+            pending(c, phase, false); c.assertEquals(16F, p.getHealth(), "Late kill cannot undo penalty");
+            cow = target(p); s.activate("double_challenge:simon_says,pacifist");
+            c.assertFalse(SimonSaysChallenge.availableActions(p).contains(Action.KILL), "Pacifist excludes kill task");
+            s.activate(ID); phase = command(p, Action.KILL); cow.discard(); step(p);
+            pending(c, phase, false); c.assertEquals(16F, p.getHealth(), "Losing the only target cancels without penalty");
+        } finally {
+            var cleanup = new ArrayList<net.minecraft.entity.Entity>();
+            c.getWorld().iterateEntities().forEach(e -> { if (!before.contains(e.getUuid()) && !(e instanceof ServerPlayerEntity)) cleanup.add(e); });
+            cleanup.forEach(net.minecraft.entity.Entity::discard);
+        } c.complete();
+    }
+
+    private static List<PlaySoundS2CPacket> sounds(EmbeddedChannel channel) {
+        channel.runPendingTasks(); channel.flush(); Object packet;
+        var result = new ArrayList<PlaySoundS2CPacket>();
+        while ((packet = channel.readOutbound()) != null)
+            if (packet instanceof PlaySoundS2CPacket sound) result.add(sound);
+        return result;
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "simon_kill_projectile_player", tickLimit = 40)
+    public void ownedArrowAndSurvivalPlayerCountButPvpRulesLimitSelection(TestContext c) {
+        boolean pvp = c.getWorld().getServer().isPvpEnabled();
+        var before = new HashSet<UUID>(); c.getWorld().iterateEntities().forEach(e -> before.add(e.getUuid()));
+        try (var s = new ChallengeScenario(c)) {
+            var p = ready(s); var cow = target(p); cow.setHealth(.25F);
+            var phase = command(p, Action.KILL); step(p);
+            var arrow = new ArrowEntity(c.getWorld(), p, new ItemStack(Items.ARROW), new ItemStack(Items.BOW));
+            arrow.setPosition(cow.getX(), cow.getY() + .5, cow.getZ() - 1);
+            arrow.setVelocity(0, 0, 2); c.getWorld().spawnEntity(arrow); arrow.tick();
+            c.assertFalse(cow.isAlive(), "Actual owned arrow impact killed mob"); pending(c, phase, false);
+
+            var other = s.player(); for (int i = 0; i < 61; i++) other.tick();
+            other.setNoGravity(true); other.setPosition(p.getPos().add(2, 0, 0)); other.setHealth(20);
+            p.getServer().setPvpEnabled(false);
+            c.assertFalse(SimonSaysChallenge.availableActions(p).contains(Action.KILL), "PvP-disabled player is not a target");
+            p.getServer().setPvpEnabled(true); other.changeGameMode(GameMode.CREATIVE);
+            c.assertFalse(SimonSaysChallenge.availableActions(p).contains(Action.KILL), "Creative player is not a target");
+            other.changeGameMode(GameMode.SURVIVAL);
+            c.assertTrue(SimonSaysChallenge.availableActions(p).contains(Action.KILL), "Survival player permits kill task");
+            phase = command(p, Action.KILL); step(p);
+            other.damage(p.getDamageSources().playerAttack(p), 100);
+            c.assertFalse(other.isAlive(), "Lethal PvP hit accepted"); pending(c, phase, false);
+        } finally {
+            c.getWorld().getServer().setPvpEnabled(pvp);
+            var cleanup = new ArrayList<net.minecraft.entity.Entity>();
+            c.getWorld().iterateEntities().forEach(e -> { if (!before.contains(e.getUuid()) && !(e instanceof ServerPlayerEntity)) cleanup.add(e); });
+            cleanup.forEach(net.minecraft.entity.Entity::discard);
+        } c.complete();
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "simon_sounds", tickLimit = 40)
+    public void issueAndTimeoutSoundsOccurOnceAndSyncIsSilent(TestContext c) {
+        try (var s = new ChallengeScenario(c)) {
+            var p = ready(s); sounds(s.channel(p)); command(p, Action.STOP);
+            var start = sounds(s.channel(p));
+            c.assertEquals(1, start.size(), "One new-command cue");
+            c.assertEquals(SoundEvents.BLOCK_NOTE_BLOCK_PLING, start.getFirst().getSound(), "New-command sound");
+            SimonSaysChallenge.sync(p); SimonSaysChallenge.sync(p); step(p);
+            c.assertTrue(sounds(s.channel(p)).isEmpty(), "Sync and periodic HUD do not replay cue");
+            deadline(p, 301); var end = sounds(s.channel(p));
+            c.assertEquals(1, end.size(), "One timeout cue");
+            c.assertEquals(SoundEvents.BLOCK_NOTE_BLOCK_BASS, end.getFirst().getSound(), "Timeout sound");
+            step(p); SimonSaysChallenge.sync(p);
+            c.assertTrue(sounds(s.channel(p)).isEmpty(), "No duplicate timeout or premature new command");
+        } c.complete();
     }
 
     @GameTest(templateName = EMPTY_STRUCTURE, batchId = "simon_chat", tickLimit = 40)
@@ -395,30 +555,73 @@ public class SimonSaysGameTest implements FabricGameTest {
             chat(other, "someone else"); pending(c, phase, true);
             p.getServer().getCommandManager().executeWithPrefix(p.getCommandSource(), "me command");
             pending(c, phase, true);
-            deadline(p, 100); chat(p, "Привет!"); pending(c, phase, false);
+            deadline(p, 300); chat(p, "Привет!"); pending(c, phase, false);
             c.assertEquals(20F, p.getHealth(), "Accepted chat succeeds on last tick");
             phase = command(p, Action.CROUCH); step(p); chat(p, "wrong task"); pending(c, phase, true);
-            phase = command(p, Action.CHAT); deadline(p, 101); chat(p, "too late");
+            phase = command(p, Action.CHAT); deadline(p, 301); chat(p, "too late");
             pending(c, phase, false); c.assertEquals(16F, p.getHealth(), "Late chat cannot undo penalty");
             phase = command(p, Action.CHAT); step(p); s.state.beginActivation();
             chat(p, "old activation"); pending(c, phase, true);
         } c.complete();
     }
 
-    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "simon_real_clock", tickLimit = 1830)
+    private static void advanceAge(ServerPlayerEntity p, int ticks) {
+        var phase = session(p);
+        set(phase, "start", (Integer) get(phase, "start") - ticks);
+        set(phase, "lastTick", p.getServer().getTicks() - 1);
+        SimonSaysChallenge.tick(p.getServer());
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "simon_wait_after_result", tickLimit = 40)
+    public void waitingStartsAfterCompletionFailureOrCancellationAndNeverOverlapsCommand(TestContext c) {
+        try (var s = new ChallengeScenario(c)) {
+            var p = ready(s); var phase = command(p, Action.CHAT);
+            advanceAge(p, 299); pending(c, phase, true);
+            c.assertEquals(Long.MAX_VALUE, get(phase, "next"), "No waiting deadline during command");
+            c.assertEquals(0, get(phase, "waitDuration"), "No waiting duration consumed during command");
+            chat(p, "done"); pending(c, phase, false);
+            int wait = (Integer) get(phase, "waitDuration");
+            long next = (Long) get(phase, "next");
+            c.assertTrue(wait >= 150 && wait <= 600, "Full random wait chosen after completion");
+            c.assertEquals(age(p) + wait, next, "Waiting deadline starts at completion");
+            set(phase, "resultUntil", age(p)); SimonSaysChallenge.sync(p);
+            var hud = packets(s.channel(p)).getLast();
+            c.assertEquals(new SimonSaysStatePayload(SimonSaysStatePayload.WAITING, "", wait, wait), hud,
+                    "Waiting HUD uses its own full interval, excluding execution time");
+            advanceAge(p, wait - 1);
+            c.assertTrue(get(phase, "action") == null, "No new command one tick before full wait");
+            SimonSaysChallenge.sync(p); c.assertEquals(next, get(phase, "next"), "Sync preserves waiting deadline");
+            advanceAge(p, 1);
+            c.assertTrue(get(phase, "action") != null, "New command at exact waiting deadline");
+            c.assertEquals(Long.MAX_VALUE, get(phase, "next"), "Issuing command stops waiting clock");
+
+            command(p, Action.CHAT); advanceAge(p, 301);
+            pending(c, phase, false); c.assertEquals(16F, p.getHealth(), "Expired command penalized once");
+            c.assertEquals(age(p) + (Integer) get(phase, "waitDuration"), get(phase, "next"),
+                    "Failure starts a full fresh wait");
+
+            command(p, Action.SPRINT); p.getHungerManager().setFoodLevel(6); advanceAge(p, 1);
+            pending(c, phase, false);
+            c.assertEquals(age(p) + (Integer) get(phase, "waitDuration"), get(phase, "next"),
+                    "Unavailable command starts a full fresh wait after cancellation");
+            c.assertEquals(16F, p.getHealth(), "Cancellation has no penalty");
+        } c.complete();
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "simon_real_clock", tickLimit = 640)
     public void realServerIntervalAndTimeOfDayIndependence(TestContext c) {
         var s = new ChallengeScenario(c); var p = ready(s); var phase = session(p);
         long scheduled = (Long) get(phase, "next");
-        c.assertTrue(scheduled >= 1200 && scheduled <= 1800, "First random delay lies in required bounds");
-        c.runAtTick(1100, () -> {
+        c.assertTrue(scheduled >= 150 && scheduled <= 600, "First random delay lies in live bounds");
+        c.runAtTick(100, () -> {
             c.getWorld().setTimeOfDay(c.getWorld().getTimeOfDay() + 600);
-            c.assertTrue(get(phase, "action") == null, "No command before 60 seconds despite time command");
+            c.assertTrue(get(phase, "action") == null, "No command before minimum interval despite daylight change");
         });
-        c.runAtTick(1810, () -> {
+        c.runAtTick(scheduled + 1, () -> {
             try {
-                long issued = (Long) get(phase, "issued"), next = (Long) get(phase, "next");
-                c.assertTrue(issued >= 1200 && issued <= 1800, "Real command starts within 60–90 server seconds");
-                c.assertTrue(next - issued >= 1200 && next - issued <= 1800, "Next command interval measured from issue");
+                long issued = (Long) get(phase, "issued");
+                c.assertTrue(issued >= 150 && issued <= 600, "Command issued on real server clock");
+                c.assertEquals(Long.MAX_VALUE, get(phase, "next"), "Next timer is absent while command is pending");
                 c.assertTrue(session(p) == phase, "Periodic sync never resets live session");
                 c.complete();
             } finally { s.close(); }

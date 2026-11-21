@@ -21,20 +21,76 @@ import java.util.*;
 
 /** Persistent hunters with bounded world work. All physics/destruction is server-authoritative. */
 public final class BlackHoleChallenge extends Challenge {
+    // Служебный ID испытания для реестра и проверки активности; не параметр баланса.
     public static final String ID = "black_hole";
-    public static final int WARNING = 60, MAX_HOLES = 4, SEARCH_ATTEMPTS = 16, ENTITY_LIMIT = 128;
-    public static final int PULL_PERIOD = 2, DAMAGE_PERIOD = 20, SYNC_PERIOD = 5;
-    public static final int RADIUS = 24, BLOCK_RADIUS = 10, MIN_DISTANCE = 28, MAX_DISTANCE = 32;
-    public static final int RELOCATE_DISTANCE = 60, RETRY = 40, BLOCK_PERIOD = 4;
-    public static final int BLOCK_READ_LIMIT = 96, BLOCK_LIMIT = 3;
-    public static final double CORE_RADIUS = 2, FOLLOW_SPEED = .085, MAX_INWARD_SPEED = .9;
+
+    // Время задано в серверных тиках: при 20 TPS 20 тиков = 1 секунда; расстояния — в блоках.
+    // Пауза после появления/переноса: 60 тиков = 3 с без движения, притяжения, урона и разрушения.
+    // Также определяет длительность визуального формирования дыры; допустимо 1–60 (лимит сетевого декодера).
+    public static final int WARNING = 60;
+    // Максимум дыр на весь сервер, суммарно во всех измерениях; не более одной на игрока.
+    // Не должен превышать BlackHoleStatePayload.MAX_HOLES (сейчас 4).
+    public static final int MAX_HOLES = 4;
+    // Сколько позиций проверить за один поиск места появления/переноса. Больше — надёжнее поиск, выше нагрузка.
+    public static final int SEARCH_ATTEMPTS = 16;
+    // Лимит найденных сущностей на дыру за проход притяжения, ещё до отбора подходящих целей.
+    // Больше — меньше пропущенных целей в толпе, выше нагрузка.
+    public static final int ENTITY_LIMIT = 256;
+
+    // Интервал притяжения: 2 тика = 0,1 с. Меньше — чаще добавляется скорость, сильнее тяга и выше нагрузка.
+    public static final int PULL_PERIOD = 2;
+    // Интервал урона в ядре: 20 тиков = 1 с; величина удара (8 единиц) задана отдельно в affect().
+    // Урон проверяется только в тики притяжения: выбирайте значение, кратное PULL_PERIOD.
+    public static final int DAMAGE_PERIOD = 20;
+    // Интервал отправки состояния клиентам: 5 тиков = 0,25 с. Меньше — чаще обновления, больше трафика.
+    // При появлении/переносе/удалении дыр состояние также отправляется вне этого расписания.
+    public static final int SYNC_PERIOD = 5;
+
+    // Радиус притяжения сущностей. Больше — шире зона и сильнее тяга на прежнем расстоянии от центра.
+    public static final int RADIUS = 24;
+    // Радиус разрушения блоков. Должен быть > 0 и не больше RADIUS, чтобы проверки чанков покрывали зону.
+    // Если BLOCK_RADIUS > BLOCK_READ_LIMIT, лучей разрушения не будет (целочисленное деление в erode()).
+    public static final int BLOCK_RADIUS = 10;
+    // Минимальная горизонтальная дистанция появления/переноса от игрока. Больше — больше времени на реакцию.
+    public static final int MIN_DISTANCE = 28;
+    // Верхняя граница той же случайной дистанции (не включается при MAX_DISTANCE > MIN_DISTANCE).
+    // Должна быть >= MIN_DISTANCE; центр появляется на 2 блока выше позиции игрока.
+    public static final int MAX_DISTANCE = 32;
+    // Если дыра отстала от цели дальше этой дистанции, ищется новое место рядом с игроком.
+    // Больше — можно дальше убежать до переноса; расстояние считается в 3D до позиции игрока + 2 блока по Y.
+    public static final int RELOCATE_DISTANCE = 60;
+    // Минимальная пауза между поисками места для одного игрока: 40 тиков = 2 с.
+    // Меньше — быстрее повтор после неудачи, выше нагрузка; на весь сервер допускается один поиск за тик.
+    public static final int RETRY = 40;
+    // Интервал разрушения блоков каждой дырой: 2 тика = 0,1 с. Меньше — быстрее разрушение, выше нагрузка.
+    public static final int BLOCK_PERIOD = 2;
+
+    // Бюджет проверок блоков на дыру за проход: число лучей = BLOCK_READ_LIMIT / BLOCK_RADIUS.
+    // При текущих значениях максимум 120 проверок (12 лучей по 10 блоков); больше — чаще находится поверхность.
+    public static final int BLOCK_READ_LIMIT = 128;
+    // Максимум удаляемых блоков на дыру за проход; каждый луч может удалить только один блок.
+    // Сейчас 12 лучей ограничивают удаление до 12 за проход (120 блоков/с при 20 TPS), несмотря на лимит 16.
+    // Для достижения 16 удалений нужен BLOCK_READ_LIMIT >= BLOCK_LIMIT * BLOCK_RADIUS (сейчас 160).
+    // Реальное разрушение может быть медленнее из-за поиска поверхности, твёрдости и защищённых блоков.
+    public static final int BLOCK_LIMIT = 16;
+
+    // Радиус ядра: внутри предметы исчезают, игроки и мобы получают урон. Также задаёт размер видимого ядра.
+    // Для действия на всём радиусе ядра CORE_RADIUS должен быть <= RADIUS.
+    public static final double CORE_RADIUS = 2;
+    // Скорость преследования в блоках за тик: 0,075 = 1,5 блока/с при 20 TPS. Больше — сложнее оторваться.
+    public static final double FOLLOW_SPEED = .075;
+    // Порог скорости к центру в блоках за тик: при его достижении pull() перестаёт добавлять скорость.
+    // Не ограничивает уже имеющуюся скорость; больше — притяжение может сильнее разогнать цель.
+    public static final double MAX_INWARD_SPEED = .8;
+
+    // PULL_PERIOD, DAMAGE_PERIOD, SYNC_PERIOD и BLOCK_PERIOD должны быть > 0 (используются с оператором %).
+    // Сила тяги (.012 + .19 * depth * depth) задана в pull(), урон (8F) — в affect().
+    // При изменении баланса обновляйте числовое описание испытания в конструкторе и docs/challenges.md.
     private static final Map<MinecraftServer, Field> FIELDS = new HashMap<>();
 
     public BlackHoleChallenge() {
-        super(ID, "Пылесос реальности", "Чёрная дыра преследует тебя и поглощает окружение.",
-                "Чёрная дыра медленно преследует тебя. В радиусе 24 блоков она затягивает игроков, мобов и вещи, "
-                        + "а в десяти блоках вырывает блоки из окружения. В ядре — сильный урон. "
-                        + "Если убежать дальше 60 блоков, дыра переместится следом. На её появление есть три секунды.",
+        super(ID, "Ну и дыра", "Чёрная дыра преследует тебя и поглощает окружение.",
+                "Чёрная дыра медленно преследует тебя. В центре верная смерть и да, дыра умеет телепортироваться.",
                 ChallengeDifficulty.HARD, ChallengeScope.GLOBAL);
     }
 
@@ -176,7 +232,7 @@ public final class BlackHoleChallenge extends Challenge {
         return !block.isAir() && block.getFluidState().isEmpty() && !block.hasBlockEntity()
                 && block.getHardness(world, pos) >= 0 && block.getBlock().getBlastResistance() < 1200;
     }
-    /** Rays peel the first surface. At most 90 sampled blocks and 3 removals per hole/pass. */
+    /** Rays peel the first surface within the read/removal budgets; each ray removes at most one block. */
     private static void erode(Field field, Hole h) {
         int removed = 0;
         var random = h.session.player.getRandom();
@@ -207,7 +263,9 @@ public final class BlackHoleChallenge extends Challenge {
             var holes = field.holes.stream().filter(h -> h.world == p.getServerWorld() && p.squaredDistanceTo(h.center) <= 128 * 128)
                     .map(h -> new BlackHoleStatePayload.Hole(h.id, h.center, (int) Math.max(0, WARNING - (now - h.issued)))).toList();
             var fragments = field.debris.stream().filter(d -> d.world == p.getServerWorld()
-                    && p.squaredDistanceTo(Vec3d.ofCenter(d.fragment.pos())) <= 128 * 128).map(Debris::fragment).toList();
+                    && p.squaredDistanceTo(Vec3d.ofCenter(d.fragment.pos())) <= 128 * 128)
+                    // Faster erosion may exceed the packet budget; omit excess visuals, not block removal.
+                    .limit(BlackHoleStatePayload.MAX_FRAGMENTS).map(Debris::fragment).toList();
             ServerPlayNetworking.send(p, new BlackHoleStatePayload(p.getServerWorld().getRegistryKey().getValue().toString(), holes, fragments));
         }
         field.debris.clear();

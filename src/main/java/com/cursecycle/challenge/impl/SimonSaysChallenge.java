@@ -4,6 +4,8 @@ import com.cursecycle.challenge.*;
 import com.cursecycle.state.CurseCycleState;
 import com.cursecycle.network.SimonSaysStatePayload;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.damage.DamageSource;
 import net.minecraft.entity.damage.DamageType;
 import net.minecraft.item.ItemStack;
@@ -11,6 +13,8 @@ import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
@@ -20,18 +24,20 @@ import java.util.*;
 /** Server-observed actions; no C2S success packet or client clock. */
 public final class SimonSaysChallenge extends Challenge {
     public static final String ID = "simon_says";
-    public static final int MIN_INTERVAL = 150, MAX_INTERVAL = 600, WINDOW = 100, STOP_TICKS = 10;
+    public static final int MIN_INTERVAL = 150, MAX_INTERVAL = 600, WINDOW = 300, STOP_TICKS = 40;
+    public static final int HOLD_TICKS = 20, CROUCH_TICKS = 40, SWINGS = 3;
     public static final RegistryKey<DamageType> DAMAGE_TYPE = RegistryKey.of(RegistryKeys.DAMAGE_TYPE,
             Identifier.of("cursecycle", ID));
     private static final Map<MinecraftServer, Map<UUID, Session>> SESSIONS = new HashMap<>();
 
     public enum Action { JUMP, CROUCH, STOP, SWAP, TURN, LOOK_UP, LOOK_DOWN, SWING,
-        DOUBLE_JUMP, DOUBLE_CROUCH, WALK, SPRINT, CHAT }
+        DOUBLE_JUMP, DOUBLE_CROUCH, WALK, SPRINT, CHAT,
+        JUMP_TURN, LOOK_UP_DOWN, SWAP_CROUCH, SNEAK_WALK, KILL }
 
     public SimonSaysChallenge() {
         super(ID, "Саймон говорит",
                 "Делай что говорят",
-                "Выполняй то что говорит саймон, иначе будет больно.",
+                "Выполни команду Саймона за 15 секунд, иначе потеряешь два сердца.",
                 ChallengeDifficulty.MEDIUM, ChallengeScope.GLOBAL);
     }
 
@@ -41,7 +47,7 @@ public final class SimonSaysChallenge extends Challenge {
         final CurseCycleState state;
         final long activation;
         final int start;
-        int lastTick, stillTicks, slot;
+        int lastTick, stillTicks, slot, waitDuration;
         long next, issued;
         int result;
         long resultUntil;
@@ -51,8 +57,7 @@ public final class SimonSaysChallenge extends Challenge {
         boolean sneaking;
         float yaw;
         boolean lookUpArmed, lookDownArmed;
-        boolean sprintArmed;
-        int jumps, crouches, lastJumpTick;
+        int jumps, crouches, lastJumpTick, swings, lastSwingTick, heldTicks, stage;
         double walked;
 
         Session(ServerPlayerEntity p) {
@@ -61,7 +66,8 @@ public final class SimonSaysChallenge extends Challenge {
             state = CurseCycleState.getServerState(p.getServer());
             activation = state.getActivationSerial();
             start = lastTick = p.getServer().getTicks();
-            next = interval(p);
+            waitDuration = interval(p);
+            next = waitDuration;
         }
         long age() { return Integer.toUnsignedLong(player.getServer().getTicks() - start); }
         boolean matches(ServerPlayerEntity p) {
@@ -93,12 +99,15 @@ public final class SimonSaysChallenge extends Challenge {
     public static List<Action> availableActions(ServerPlayerEntity p) {
         var actions = new ArrayList<>(List.of(Action.CROUCH, Action.DOUBLE_CROUCH, Action.TURN,
                 Action.LOOK_UP, Action.LOOK_DOWN, Action.SWING, Action.CHAT));
-        if (!ChallengeActivity.active(p, NoJumpingChallenge.ID) && HeavyBodyChallenge.onFoot(p)) {
+        if (!ChallengeActivity.active(p, NoJumpingChallenge.ID)
+                && !ChallengeActivity.active(p, AutoJumpChallenge.ID) && HeavyBodyChallenge.onFoot(p)) {
             actions.add(Action.JUMP);
             actions.add(Action.DOUBLE_JUMP);
+            actions.add(Action.JUMP_TURN);
         }
         if (HeavyBodyChallenge.onFoot(p)) {
             actions.add(Action.WALK);
+            actions.add(Action.SNEAK_WALK);
             if (!ChallengeActivity.active(p, NoSprintChallenge.ID) && !HeavyBodyChallenge.cannotSprint(p)
                     && p.getHungerManager().getFoodLevel() > 6) actions.add(Action.SPRINT);
         }
@@ -108,10 +117,22 @@ public final class SimonSaysChallenge extends Challenge {
             if (i != p.getInventory().selectedSlot
                     && !ItemStack.areItemsAndComponentsEqual(p.getMainHandStack(), p.getInventory().getStack(i))) {
                 actions.add(Action.SWAP);
+                actions.add(Action.SWAP_CROUCH);
                 break;
             }
         }
+        actions.add(Action.LOOK_UP_DOWN);
+        if (!ChallengeActivity.active(p, "pacifist") && !p.getServerWorld().getEntitiesByClass(
+                LivingEntity.class, p.getBoundingBox().expand(16), target -> killTarget(p, target)
+                        && target.isAlive() && !target.isInvulnerable() && p.squaredDistanceTo(target) <= 256
+                        && p.canSee(target)).isEmpty())
+            actions.add(Action.KILL);
         return actions;
+    }
+
+    private static boolean killTarget(ServerPlayerEntity p, LivingEntity target) {
+        return target != p && (target instanceof MobEntity || target instanceof ServerPlayerEntity other
+                && p.getServer().isPvpEnabled() && !other.isCreative() && !other.isSpectator() && p.shouldDamagePlayer(other));
     }
 
     private static void issue(Session s) {
@@ -119,8 +140,9 @@ public final class SimonSaysChallenge extends Challenge {
         s.action = actions.get(s.player.getRandom().nextInt(actions.size()));
         s.result = 0;
         s.issued = s.age();
-        // Interval is between command starts, not between a completion and the next command.
-        s.next = s.issued + interval(s.player);
+        // No next-command clock runs while the current command is pending.
+        s.next = Long.MAX_VALUE;
+        s.waitDuration = 0;
         s.position = s.player.getPos();
         s.slot = s.player.getInventory().selectedSlot;
         s.held = s.player.getMainHandStack().copy();
@@ -128,12 +150,14 @@ public final class SimonSaysChallenge extends Challenge {
         s.yaw = s.player.getYaw();
         s.lookUpArmed = s.player.getPitch() > -60;
         s.lookDownArmed = s.player.getPitch() < 60;
-        s.sprintArmed = !s.player.isSprinting();
         s.jumps = s.crouches = 0;
         s.lastJumpTick = s.player.getServer().getTicks() - 1;
+        s.lastSwingTick = s.lastJumpTick;
+        s.swings = s.heldTicks = s.stage = 0;
         s.walked = 0;
         s.stillTicks = 0;
         send(s);
+        s.player.playSoundToPlayer(SoundEvents.BLOCK_NOTE_BLOCK_PLING.value(), SoundCategory.PLAYERS, 0.8F, 1.2F);
     }
     private static void send(Session s) {
         long age = s.age();
@@ -142,7 +166,7 @@ public final class SimonSaysChallenge extends Challenge {
         long remaining = s.action != null ? s.issued + WINDOW - age
                 : phase == SimonSaysStatePayload.WAITING ? s.next - age : s.resultUntil - age;
         int duration = s.action != null ? WINDOW
-                : phase == SimonSaysStatePayload.WAITING ? (int) (s.next - s.issued) : 40;
+                : phase == SimonSaysStatePayload.WAITING ? s.waitDuration : 40;
         ServerPlayNetworking.send(s.player, new SimonSaysStatePayload(phase,
                 s.action == null ? "" : s.action.name().toLowerCase(Locale.ROOT),
                 (int) Math.max(0, remaining), duration));
@@ -154,7 +178,12 @@ public final class SimonSaysChallenge extends Challenge {
         s.action = null;
         s.result = phase;
         s.resultUntil = s.age() + 40;
+        startWaiting(s);
         send(s);
+    }
+    private static void startWaiting(Session s) {
+        s.waitDuration = interval(s.player);
+        s.next = s.age() + s.waitDuration;
     }
     private static void complete(Session s) {
         result(s, SimonSaysStatePayload.SUCCESS);
@@ -171,15 +200,31 @@ public final class SimonSaysChallenge extends Challenge {
     public static void chatted(ServerPlayerEntity p, String message) {
         if (!message.isBlank()) observed(p, Action.CHAT);
     }
+    /** Final player melee/projectile blow, confirmed by AFTER_DEATH. */
+    public static void died(LivingEntity victim, DamageSource source) {
+        var p = DamageHooks.directPlayerAttacker(source);
+        if (p != null && !victim.isAlive() && victim.getWorld() == p.getWorld() && killTarget(p, victim))
+            observed(p, Action.KILL);
+    }
     private static void observed(ServerPlayerEntity p, Action action) {
         var sessions = SESSIONS.get(p.getServer());
         var s = sessions == null ? null : sessions.get(p.getUuid());
         if (s == null || !s.matches(p) || !active(p) || s.age() <= s.issued || s.age() > s.issued + WINDOW) return;
-        if (action == Action.JUMP && s.action == Action.DOUBLE_JUMP) {
+        if (action == Action.JUMP && (s.action == Action.JUMP || s.action == Action.DOUBLE_JUMP
+                || s.action == Action.JUMP_TURN)) {
+            // Running/auto-bouncing cannot satisfy an instruction to jump in place.
+            if (p.isSprinting() || p.getPos().subtract(s.position).horizontalLengthSquared() > 0.0025) return;
             int now = p.getServer().getTicks();
             if (s.lastJumpTick == now) return;
             s.lastJumpTick = now;
-            if (++s.jumps == 2) complete(s);
+            ++s.jumps;
+            if (s.action == Action.JUMP_TURN) s.yaw = p.getYaw();
+            if (s.action != Action.JUMP_TURN && s.jumps >= (s.action == Action.DOUBLE_JUMP ? 2 : 1)) complete(s);
+        } else if (action == Action.SWING && s.action == Action.SWING) {
+            int now = p.getServer().getTicks();
+            if (s.lastSwingTick == now) return;
+            s.lastSwingTick = now;
+            if (++s.swings >= SWINGS) complete(s);
         } else if (s.action == action) complete(s);
     }
 
@@ -207,18 +252,23 @@ public final class SimonSaysChallenge extends Challenge {
                 continue;
             }
             // If the available set changes mid-window, cancel rather than impose an impossible penalty.
-            if (!availableActions(p).contains(s.action) && s.action != Action.SWAP) {
-                s.action = null; s.resultUntil = 0; send(s); continue;
+            if (!availableActions(p).contains(s.action) && s.action != Action.SWAP && s.action != Action.SWAP_CROUCH) {
+                s.action = null; s.resultUntil = 0; startWaiting(s); send(s); continue;
             }
             if (age > s.issued + WINDOW) {
                 // Before damage: callbacks may kill, teleport or stop this challenge.
                 result(s, SimonSaysStatePayload.FAILURE);
+                p.playSoundToPlayer(SoundEvents.BLOCK_NOTE_BLOCK_BASS.value(), SoundCategory.PLAYERS, 0.8F, 0.6F);
                 p.damage(new DamageSource(p.getRegistryManager().get(RegistryKeys.DAMAGE_TYPE).entryOf(DAMAGE_TYPE)), 4F);
                 continue;
             }
             boolean success = switch (s.action) {
-                case JUMP, DOUBLE_JUMP, SWING, CHAT -> false;
-                case CROUCH -> p.isSneaking() && !s.sneaking;
+                case JUMP, DOUBLE_JUMP, SWING, CHAT, KILL -> false;
+                case CROUCH -> {
+                    if (p.isSneaking() && !s.sneaking) s.stage = 1;
+                    s.heldTicks = consecutive && s.stage == 1 && p.isSneaking() ? s.heldTicks + 1 : 0;
+                    yield s.heldTicks >= CROUCH_TICKS;
+                }
                 case DOUBLE_CROUCH -> p.isSneaking() && !s.sneaking && ++s.crouches >= 2;
                 case STOP -> {
                     s.stillTicks = consecutive && p.getPos().squaredDistanceTo(s.position) <= 0.0001
@@ -228,20 +278,51 @@ public final class SimonSaysChallenge extends Challenge {
                 case SWAP -> p.getInventory().selectedSlot != s.slot
                         && !ItemStack.areItemsAndComponentsEqual(s.held, p.getMainHandStack());
                 case TURN -> Math.abs(MathHelper.wrapDegrees(p.getYaw() - s.yaw)) >= 150;
-                case LOOK_UP -> s.lookUpArmed && p.getPitch() <= -60;
-                case LOOK_DOWN -> s.lookDownArmed && p.getPitch() >= 60;
-                case WALK -> {
-                    double distance = p.getPos().subtract(s.position).horizontalLength();
-                    // Ignore discontinuities such as a teleport; ordinary footsteps still count after it.
-                    if (consecutive && distance <= 1) s.walked += distance;
-                    yield s.walked >= 3;
+                case LOOK_UP, LOOK_DOWN -> {
+                    boolean target = s.action == Action.LOOK_UP
+                            ? s.lookUpArmed && p.getPitch() <= -60 : s.lookDownArmed && p.getPitch() >= 60;
+                    s.heldTicks = consecutive && target ? s.heldTicks + 1 : 0;
+                    yield s.heldTicks >= HOLD_TICKS;
                 }
-                case SPRINT -> s.sprintArmed && p.isSprinting()
-                        && p.getPos().subtract(s.position).horizontalLengthSquared() > 0.0001;
+                case WALK -> {
+                    var delta = p.getPos().subtract(s.position);
+                    double yaw = Math.toRadians(p.getYaw());
+                    double backward = delta.x * Math.sin(yaw) - delta.z * Math.cos(yaw);
+                    if (consecutive && p.isOnGround() && !p.isSprinting() && delta.lengthSquared() <= 1)
+                        s.walked += Math.max(0, backward);
+                    yield s.walked + 1.0e-6 >= 5;
+                }
+                case SPRINT -> {
+                    if (p.isSneaking() && !s.sneaking) s.stage = 1;
+                    double distance = p.getPos().subtract(s.position).length();
+                    if (consecutive && s.stage == 1 && p.isSprinting() && p.isOnGround() && distance <= 1)
+                        s.walked += p.getPos().subtract(s.position).horizontalLength();
+                    yield s.walked + 1.0e-6 >= 8;
+                }
+                case JUMP_TURN -> {
+                    if (p.isOnGround()) s.jumps = 0;
+                    yield s.jumps > 0 && Math.abs(MathHelper.wrapDegrees(p.getYaw() - s.yaw)) >= 150;
+                }
+                case LOOK_UP_DOWN -> {
+                    if (s.lookUpArmed && p.getPitch() <= -60) s.stage = 1;
+                    yield s.stage == 1 && p.getPitch() >= 60;
+                }
+                case SWAP_CROUCH -> {
+                    boolean swapped = s.stage == 1;
+                    if (s.stage == 0 && p.getInventory().selectedSlot != s.slot
+                            && !ItemStack.areItemsAndComponentsEqual(s.held, p.getMainHandStack())) s.stage = 1;
+                    // Swapping and crouching in the same observation is insufficient: keep the order explicit.
+                    yield swapped && p.isSneaking() && !s.sneaking;
+                }
+                case SNEAK_WALK -> {
+                    var delta = p.getPos().subtract(s.position);
+                    if (consecutive && p.isOnGround() && p.isSneaking() && s.sneaking && delta.lengthSquared() <= 1)
+                        s.walked += delta.horizontalLength();
+                    yield s.walked + 1.0e-6 >= 5;
+                }
             };
             if (p.getPitch() > -60) s.lookUpArmed = true;
             if (p.getPitch() < 60) s.lookDownArmed = true;
-            if (!p.isSprinting()) s.sprintArmed = true;
             s.sneaking = p.isSneaking();
             s.position = p.getPos();
             if (success) complete(s);

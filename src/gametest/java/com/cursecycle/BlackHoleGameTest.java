@@ -2,15 +2,20 @@ package com.cursecycle;
 
 import com.cursecycle.challenge.ChallengeRegistry;
 import com.cursecycle.challenge.impl.BlackHoleChallenge;
+import com.cursecycle.network.BlackHoleStatePayload;
 import com.cursecycle.state.CurseCycleState;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.fabricmc.fabric.impl.networking.RegistrationPayload;
+import net.fabricmc.fabric.impl.networking.server.ServerNetworkingImpl;
 import net.minecraft.block.*;
 import net.minecraft.entity.*;
 import net.minecraft.entity.passive.PigEntity;
 import net.minecraft.item.*;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.network.packet.Packet;
+import net.minecraft.network.packet.s2c.common.CustomPayloadS2CPacket;
 import net.minecraft.network.packet.s2c.play.*;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.server.MinecraftServer;
@@ -142,7 +147,7 @@ public class BlackHoleGameTest implements FabricGameTest {
             var before = (Vec3d) get(h, "center");
             var target = p.getPos().add(0, 2, 0); step(a.server);
             var after = (Vec3d) get(h, "center");
-            c.assertTrue(Math.abs(after.distanceTo(before) - .085) < 1e-6, "Bounded continuous movement");
+            c.assertTrue(Math.abs(after.distanceTo(before) - BlackHoleChallenge.FOLLOW_SPEED) < 1e-6, "Bounded continuous movement");
             c.assertTrue(after.distanceTo(target) < before.distanceTo(target), "Follows owner");
             age(a, 5000); step(a.server);
             c.assertTrue(holes(field(a.server)).contains(h), "No old eight-second expiry");
@@ -227,7 +232,8 @@ public class BlackHoleGameTest implements FabricGameTest {
             for (int pass = 0; pass < 24; pass++) {
                 invoke("erode", f, h);
                 var debris = (List<?>) get(f, "debris");
-                c.assertTrue(debris.size() <= 3, "At most three removals in a pass");
+                c.assertTrue(debris.size() <= Math.min(BlackHoleChallenge.BLOCK_LIMIT,
+                        BlackHoleChallenge.BLOCK_READ_LIMIT / BlackHoleChallenge.BLOCK_RADIUS), "Removal and ray budgets respected");
                 for (var entry : debris) {
                     var fragment = (com.cursecycle.network.BlackHoleStatePayload.Fragment) get(entry, "fragment");
                     c.assertTrue(c.getWorld().getBlockState(fragment.pos()).isAir(), "Source actually removed");
@@ -250,9 +256,54 @@ public class BlackHoleGameTest implements FabricGameTest {
             c.assertTrue(pig.getHealth() < 10, "Odd issue tick still gets core damage");
             pig.discard(); isolate(a); hole(p, a.target, 0);
             var crowd = new ArrayList<PigEntity>();
-            for (int i = 0; i < 200; i++) crowd.add(a.pig(a.target.add(3, 0, 0)));
+            for (int i = 0; i < BlackHoleChallenge.ENTITY_LIMIT + 64; i++) crowd.add(a.pig(a.target.add(3, 0, 0)));
             affect(a.server, 62);
-            c.assertEquals(128L, crowd.stream().filter(v -> !v.getVelocity().equals(Vec3d.ZERO)).count(), "128-candidate cap");
+            c.assertEquals((long) BlackHoleChallenge.ENTITY_LIMIT,
+                    crowd.stream().filter(v -> !v.getVelocity().equals(Vec3d.ZERO)).count(), "Candidate cap");
+        } c.complete();
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "black_hole_snapshot_budget")
+    @SuppressWarnings("unchecked")
+    public void heavyErosionKeepsSnapshotsWithinBudgetAndClearsPendingDebris(TestContext c) throws ReflectiveOperationException {
+        try (var a = new Arena(c)) {
+            var p = a.player(); var q = a.player();
+            for (var player : List.of(p, q)) {
+                ServerNetworkingImpl.getAddon(player.networkHandler).handle(new RegistrationPayload(
+                        RegistrationPayload.REGISTER, List.of(BlackHoleStatePayload.ID.id())));
+                c.assertTrue(ServerPlayNetworking.canSend(player, BlackHoleStatePayload.ID), "Client advertises snapshot channel");
+            }
+            a.activate(ID); isolate(a);
+            hole(p, a.target, 0); hole(q, a.target.add(4, 0, 0), 0);
+            var f = field(a.server);
+            var debris = (List<Object>) get(f, "debris");
+            var ctor = Class.forName(BlackHoleChallenge.class.getName() + "$Debris").getDeclaredConstructors()[0];
+            ctor.setAccessible(true);
+            // Distant events must be filtered before applying the recipient's packet limit.
+            for (int i = 0; i < BlackHoleStatePayload.MAX_FRAGMENTS + 1; i++) {
+                debris.add(ctor.newInstance(c.getWorld(), new BlackHoleStatePayload.Fragment(1,
+                        BlockPos.ofFloored(a.target.add(1000, 0, 0)), Block.getRawIdFromState(Blocks.DIRT.getDefaultState()))));
+                debris.add(ctor.newInstance(c.getWorld(), new BlackHoleStatePayload.Fragment(1,
+                        BlockPos.ofFloored(a.target), Block.getRawIdFromState(Blocks.DIRT.getDefaultState()))));
+            }
+            packets(a.s, p); packets(a.s, q);
+            invoke("sync", a.server, f, 65L);
+            for (var player : List.of(p, q)) {
+                var snapshots = packets(a.s, player).stream().filter(CustomPayloadS2CPacket.class::isInstance)
+                        .map(CustomPayloadS2CPacket.class::cast).map(CustomPayloadS2CPacket::payload)
+                        .filter(BlackHoleStatePayload.class::isInstance).map(BlackHoleStatePayload.class::cast).toList();
+                c.assertEquals(1, snapshots.size(), "One snapshot per recipient");
+                c.assertEquals(2, snapshots.getFirst().holes().size(), "Full hole state preserved");
+                c.assertEquals(BlackHoleStatePayload.MAX_FRAGMENTS, snapshots.getFirst().fragments().size(), "Visual events capped per recipient");
+                c.assertTrue(snapshots.getFirst().fragments().stream().allMatch(fragment ->
+                        Vec3d.ofCenter(fragment.pos()).squaredDistanceTo(player.getPos()) <= 128 * 128), "Only nearby fragments");
+            }
+            c.assertTrue(debris.isEmpty(), "Excess one-shot events do not accumulate");
+            invoke("sync", a.server, f, 70L);
+            c.assertTrue(packets(a.s, p).stream().filter(CustomPayloadS2CPacket.class::isInstance)
+                    .map(CustomPayloadS2CPacket.class::cast).map(CustomPayloadS2CPacket::payload)
+                    .filter(BlackHoleStatePayload.class::isInstance).map(BlackHoleStatePayload.class::cast)
+                    .anyMatch(snapshot -> snapshot.fragments().isEmpty()), "Next snapshot does not repeat events");
         } c.complete();
     }
 

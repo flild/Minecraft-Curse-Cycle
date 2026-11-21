@@ -52,6 +52,7 @@ public class CurseCycleMod implements ModInitializer {
         net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
             com.cursecycle.challenge.impl.BuddingChallenge.died(entity);
             com.cursecycle.challenge.impl.BloodTributeChallenge.died(entity, source);
+            com.cursecycle.challenge.impl.SimonSaysChallenge.died(entity, source);
         });
 
         // Register payloads & commands
