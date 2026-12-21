@@ -52,7 +52,7 @@ public class RandomPotionChallenge extends Challenge {
     @Override public void onStart(MinecraftServer server, ServerPlayerEntity player) { onTick(server, player); }
     @Override public void onTick(MinecraftServer server, ServerPlayerEntity player) {
         if (!ChallengeActivity.active(player, ID)) { onStop(server, player); return; }
-        long activation = CurseCycleState.getServerState(server).getActivationSerial();
+        long activation = CurseCycleState.getServerState(server).getChallengeGeneration(ID);
         Timer timer = timers(server).get(player.getUuid());
         if (timer == null || timer.activation != activation) {
             timers(server).put(player.getUuid(), new Timer(activation, new Clock(server.getTicks())));

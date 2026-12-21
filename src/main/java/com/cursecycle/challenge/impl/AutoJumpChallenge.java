@@ -42,7 +42,7 @@ public final class AutoJumpChallenge extends Challenge {
 
     private record Session(ServerPlayerEntity player, long activation, Clock clock) {
         boolean matches(ServerPlayerEntity current) {
-            return player == current && activation == CurseCycleState.getServerState(current.getServer()).getActivationSerial();
+            return player == current && activation == CurseCycleState.getServerState(current.getServer()).getChallengeGeneration(ID);
         }
     }
 
@@ -50,7 +50,7 @@ public final class AutoJumpChallenge extends Challenge {
         var sessions = SESSIONS.computeIfAbsent(player.getServer(), ignored -> new HashMap<>());
         var s = sessions.get(player.getUuid());
         if (s == null || !s.matches(player)) {
-            s = new Session(player, CurseCycleState.getServerState(player.getServer()).getActivationSerial(), new Clock());
+            s = new Session(player, CurseCycleState.getServerState(player.getServer()).getChallengeGeneration(ID), new Clock());
             sessions.put(player.getUuid(), s);
         }
         return s;

@@ -9,6 +9,21 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ClientDataHolderTest {
+    @Test
+    void overlayStatusUsesServerPhaseEvenWithClassicHistoryAndPersonalRules() {
+        var status = new com.cursecycle.network.CurseCycleSyncPayload.CycleStatus(true, 0, 1000, true, true);
+        ClientDataHolder.updateState(30, 0, List.of("no_sprint"), "", List.of("gills"), "", status);
+        assertTrue(ClientDataHolder.isOverlayMode());
+        assertTrue(ClientDataHolder.isPreparingInitialChallenge());
+        assertTrue(ClientDataHolder.hasNoCandidates());
+        assertEquals(0, ClientDataHolder.getGlobalActiveCount());
+        assertEquals(1000, ClientDataHolder.getOverlayLimit());
+        ClientDataHolder.reset();
+        assertFalse(ClientDataHolder.isOverlayMode());
+        assertFalse(ClientDataHolder.hasNoCandidates());
+        assertEquals(0, ClientDataHolder.getOverlayLimit());
+    }
+
     @AfterEach
     void clearClientState() { ClientDataHolder.reset(); }
 

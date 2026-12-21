@@ -65,7 +65,7 @@ public final class SimonSaysChallenge extends Challenge {
             player = p;
             world = p.getWorld();
             state = CurseCycleState.getServerState(p.getServer());
-            activation = state.getActivationSerial();
+            activation = state.getChallengeGeneration(ID);
             start = lastTick = p.getServer().getTicks();
             waitDuration = interval(p);
             next = waitDuration;
@@ -74,7 +74,7 @@ public final class SimonSaysChallenge extends Challenge {
         boolean matches(ServerPlayerEntity p) {
             return player == p && p.networkHandler.player == p && p.getWorld() == world
                     && CurseCycleState.getServerState(p.getServer()) == state
-                    && state.getActivationSerial() == activation;
+                    && state.getChallengeGeneration(ID) == activation;
         }
     }
 

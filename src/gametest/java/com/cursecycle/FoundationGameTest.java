@@ -77,6 +77,143 @@ public class FoundationGameTest implements FabricGameTest {
     }
 
     @GameTest(templateName = EMPTY_STRUCTURE, batchId = "foundation")
+    public void stoppingGlobalOverlapRetainsPersonalOwnerAndClearsWorldLifecycle(TestContext c) {
+        var original = ChallengeRegistry.get(ID);
+        var probe = new Probe();
+        try (var s = new ChallengeScenario(c)) {
+            var owner = s.player();
+            var other = s.player();
+            ChallengeRegistry.register(probe);
+            s.activate(ID);
+            s.state.getPersonalActiveChallengeIds(owner.getUuid()).add(ID);
+            long ownerStopsBefore = probe.count("stop", owner.getUuid());
+            long otherStopsBefore = probe.count("stop", other.getUuid());
+            long worldStopsBefore = probe.worldStops;
+            long generationBefore = s.state.getChallengeGeneration(ID);
+
+            c.assertTrue(CycleManager.stopChallenge(owner.getServer(), s.state, ID), "Global activation stopped");
+
+            c.assertTrue(s.state.findPersonalActiveChallengeIds(owner.getUuid()).contains(ID), "Personal assignment retained");
+            c.assertEquals(ownerStopsBefore, probe.count("stop", owner.getUuid()), "Personal owner keeps per-player state");
+            c.assertEquals(otherStopsBefore + 1, probe.count("stop", other.getUuid()), "Global-only player is cleaned up");
+            c.assertEquals(worldStopsBefore + 1, probe.worldStops, "Global world state is cleaned up");
+            c.assertEquals(generationBefore, s.state.getChallengeGeneration(ID), "Personal generation is retained");
+        } finally {
+            ChallengeRegistry.register(original);
+        }
+        c.complete();
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "foundation")
+    public void disabledOverlappingChallengeStopsEachOnlineScopeAndWorldOnce(TestContext c) {
+        var original = ChallengeRegistry.get(ID);
+        var probe = new Probe();
+        try (var s = new ChallengeScenario(c)) {
+            var owner = s.player();
+            var other = s.player();
+            ChallengeRegistry.register(probe);
+            s.activate(ID);
+            s.state.getPersonalActiveChallengeIds(owner.getUuid()).add(ID);
+            probe.clearCalls();
+            long worldStopsBefore = probe.worldStops;
+
+            probe.setEnabled(false);
+            CycleManager.updateSchedule(owner.getServer(), CurseCycleMod.getConfig());
+
+            c.assertEquals(1L, probe.count("stop", owner.getUuid()), "Overlapping player stops once when disabled");
+            c.assertEquals(1L, probe.count("stop", other.getUuid()), "Global-only player stops once when disabled");
+            c.assertEquals(worldStopsBefore + 1, probe.worldStops, "Disabled world lifecycle stops once");
+            c.assertFalse(s.state.getActiveChallengeIds().contains(ID), "Disabled global ID is removed");
+            c.assertTrue(s.state.getPersonalActiveChallenges().values().stream().noneMatch(ids -> ids.contains(ID)),
+                    "Disabled personal ID is removed");
+        } finally {
+            probe.setEnabled(true);
+            ChallengeRegistry.register(original);
+        }
+        c.complete();
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "foundation")
+    public void stoppingPersonalOnlyChallengeWithoutPlayersStillStopsWorldOnce(TestContext c) {
+        var original = ChallengeRegistry.get(ID);
+        var probe = new Probe();
+        try (var s = new ChallengeScenario(c)) {
+            var player = s.player();
+            ChallengeRegistry.register(probe);
+            s.state.getActiveChallengeIds().clear();
+            s.state.getPersonalActiveChallengeIds(UUID.randomUUID()).add(ID);
+            player.getServer().getPlayerManager().remove(player);
+            long worldStopsBefore = probe.worldStops;
+
+            CycleManager.stopAllChallenges(player.getServer(), s.state);
+
+            c.assertEquals(worldStopsBefore + 1, probe.worldStops, "World cleanup runs without online players");
+            c.assertTrue(s.state.getPersonalActiveChallenges().isEmpty(), "Offline personal assignment is removed");
+        } finally {
+            ChallengeRegistry.register(original);
+        }
+        c.complete();
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "foundation")
+    public void independentGlobalPromotionKeepsPersonalStartAndStopContract(TestContext c) {
+        var original = ChallengeRegistry.get(ID);
+        var probe = new Probe();
+        try (var s = new ChallengeScenario(c)) {
+            var owner = s.player();
+            var other = s.player();
+            s.activate("test_medium");
+            ChallengeRegistry.register(probe);
+            s.state.getPersonalActiveChallengeIds(owner.getUuid()).add(ID);
+            long generation = s.state.getChallengeGeneration(ID);
+
+            CycleManager.activateChallengesIndependently(owner.getServer(), s.state, List.of(ID, ID));
+            c.assertEquals(0L, probe.count("start", owner.getUuid()), "Personal owner is already started");
+            c.assertEquals(1L, probe.count("start", other.getUuid()), "Global-only player starts once");
+            c.assertEquals(generation, s.state.getChallengeGeneration(ID), "Promotion keeps generation");
+            CycleManager.stopChallenge(owner.getServer(), s.state, ID);
+            c.assertTrue(probe.stopsWhileAssigned, "Stop runs before global assignment removal");
+
+            CycleManager.activateChallengesIndependently(owner.getServer(), s.state, List.of(ID));
+            probe.clearCalls();
+            long worldStops = probe.worldStops;
+            CycleManager.activateManually(owner.getServer(), s.state, "test_medium");
+            c.assertEquals(1L, probe.count("stop", owner.getUuid()), "Manual replacement stops overlapping owner once");
+            c.assertEquals(1L, probe.count("stop", other.getUuid()), "Manual replacement stops global player once");
+            c.assertEquals(worldStops + 1, probe.worldStops, "Manual replacement stops world once");
+            c.assertTrue(probe.stopsWhileAssigned, "Manual stop observes assignments before removal");
+            c.assertTrue(s.state.getPersonalActiveChallenges().isEmpty(), "Manual replacement clears personal assignments");
+        } finally {
+            ChallengeRegistry.register(original);
+        }
+        c.complete();
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "foundation")
+    public void classicReplacementRestartsPersonalOverlapExactlyOnce(TestContext c) {
+        var original = ChallengeRegistry.get(ID);
+        var probe = new Probe();
+        try (var s = new ChallengeScenario(c)) {
+            var owner = s.player();
+            var other = s.player();
+            s.state.getActiveChallengeIds().clear();
+            s.state.getPersonalActiveChallengeIds(owner.getUuid()).add(ID);
+            ChallengeRegistry.register(probe);
+
+            CycleManager.activateChallenge(owner.getServer(), s.state, ID);
+
+            c.assertEquals(1L, probe.count("stop", owner.getUuid()), "Classic replacement stops prior personal run once");
+            c.assertEquals(1L, probe.count("start", owner.getUuid()), "Classic replacement starts the new global run once");
+            c.assertEquals(1L, probe.count("start", other.getUuid()), "Other players start the new global run once");
+            c.assertTrue(s.state.getPersonalActiveChallenges().isEmpty(), "Promoted ID no longer has personal ownership");
+            c.assertTrue(probe.stopsWhileAssigned, "Classic stop callback sees prior personal ownership");
+        } finally {
+            ChallengeRegistry.register(original);
+        }
+        c.complete();
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "foundation")
     public void checkingInactiveMechanicsDoesNotCreatePersonalAssignments(TestContext c) {
         try (var s = new ChallengeScenario(c)) {
             var player = s.player();
@@ -123,11 +260,20 @@ public class FoundationGameTest implements FabricGameTest {
 
     private static final class Probe extends Challenge {
         private final List<String> calls = new ArrayList<>();
+        private long worldStops;
+        private boolean stopsWhileAssigned = true;
         Probe() { super(ID, "probe", "", "", ChallengeDifficulty.EASY, ChallengeScope.GLOBAL); }
         long count(String event, UUID uuid) { return calls.stream().filter((event + ":" + uuid)::equals).count(); }
         private void record(String event, ServerPlayerEntity player) { calls.add(event + ":" + player.getUuid()); }
+        void clearCalls() { calls.clear(); }
         @Override public void onStart(MinecraftServer server, ServerPlayerEntity p) { record("start", p); }
-        @Override public void onStop(MinecraftServer server, ServerPlayerEntity p) { record("stop", p); }
+        @Override public void onStop(MinecraftServer server, ServerPlayerEntity p) {
+            var state = CurseCycleState.getServerState(server);
+            stopsWhileAssigned &= state.getActiveChallengeIds().contains(ID)
+                    || state.findPersonalActiveChallengeIds(p.getUuid()).contains(ID);
+            record("stop", p);
+        }
+        @Override public void onStopWorld(MinecraftServer server) { worldStops++; }
         @Override public void onTick(MinecraftServer server, ServerPlayerEntity p) { record("tick", p); }
         @Override public void onPlayerJoin(MinecraftServer server, ServerPlayerEntity p) { record("join", p); }
         @Override public void onPlayerLeave(MinecraftServer server, ServerPlayerEntity p) { record("leave", p); }

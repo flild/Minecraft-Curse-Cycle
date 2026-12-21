@@ -64,6 +64,9 @@ public abstract class Challenge {
      */
     public void onStop(MinecraftServer server, ServerPlayerEntity player) {}
 
+    /** Called once when the GLOBAL challenge ends, including while no players are online. */
+    public void onStopWorld(MinecraftServer server) {}
+
     /**
      * Called every tick while active.
      */

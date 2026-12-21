@@ -17,6 +17,7 @@
       "com.cursecycle.MeteorShowerGameTest",
       "com.cursecycle.StuckThrottleGameTest",
       "com.cursecycle.FoundationGameTest",
+      "com.cursecycle.ChallengeLifecycleGameTest",
       "com.cursecycle.NetheriteMobsGameTest",
       "com.cursecycle.HeartbeatGameTest",
       "com.cursecycle.SimonSaysGameTest",

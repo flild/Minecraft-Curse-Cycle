@@ -87,7 +87,7 @@ public class HotbarShuffleChallenge extends Challenge {
 
     @Override public void onTick(MinecraftServer server, ServerPlayerEntity player) {
         if (player.isRemoved() || !ChallengeActivity.active(player, ID)) { onStop(server, player); return; }
-        long activation = CurseCycleState.getServerState(server).getActivationSerial();
+        long activation = CurseCycleState.getServerState(server).getChallengeGeneration(ID);
         var players = timers.computeIfAbsent(server, ignored -> new HashMap<>());
         var timer = players.get(player.getUuid());
         if (timer == null || timer.activation != activation) {

@@ -72,7 +72,10 @@ public final class ChallengeScenario implements AutoCloseable {
     }
     @Override public void close() {
         var manager = context.getWorld().getServer().getPlayerManager();
-        for (var player : players) if (manager.getPlayerList().contains(player)) manager.remove(player);
+        // Respawn reuses the entity ID, so equals() also matches the replaced player.
+        for (var player : players) {
+            if (manager.getPlayer(player.getUuid()) == player) manager.remove(player);
+        }
         channels.values().forEach(EmbeddedChannel::finishAndReleaseAll);
         placeholderFlags.forEach(com.cursecycle.challenge.Challenge::setEnabled);
         context.getWorld().getPersistentStateManager().set(CurseCycleState.STATE_KEY,

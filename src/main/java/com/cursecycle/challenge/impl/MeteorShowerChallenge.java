@@ -76,7 +76,7 @@ public final class MeteorShowerChallenge extends Challenge {
         final Map<UUID, Session> sessions = new LinkedHashMap<>();
         final List<Meteor> meteors = new ArrayList<>();
         Storm(MinecraftServer server, CurseCycleState state) {
-            this.state = state; activation = state.getActivationSerial();
+            this.state = state; activation = state.getChallengeGeneration(ID);
             start = server.getTicks(); lastTick = start - 1;
         }
         long age(MinecraftServer server) { return Integer.toUnsignedLong(server.getTicks() - start); }
@@ -244,7 +244,7 @@ public final class MeteorShowerChallenge extends Challenge {
     public static void tick(MinecraftServer server) {
         var state = CurseCycleState.getServerState(server);
         var storm = STORMS.get(server);
-        if (storm != null && (storm.state != state || storm.activation != state.getActivationSerial())) {
+        if (storm != null && (storm.state != state || storm.activation != state.getChallengeGeneration(ID))) {
             clear(server); storm = null;
         }
         var players = server.getPlayerManager().getPlayerList();
@@ -290,6 +290,7 @@ public final class MeteorShowerChallenge extends Challenge {
         var storm = STORMS.remove(server);
         if (storm != null) { storm.meteors.clear(); sync(server, storm, 0); }
     }
+    @Override public void onStopWorld(MinecraftServer server) { clear(server); }
     @Override public void onStop(MinecraftServer server, ServerPlayerEntity p) { forget(p); }
     @Override public void onPlayerRespawn(MinecraftServer server, ServerPlayerEntity oldPlayer, ServerPlayerEntity newPlayer, boolean alive) {
         forget(oldPlayer);

@@ -39,12 +39,12 @@ public final class FloorIsLavaPlacements {
                         .anyMatch(ids -> ids.contains(FloorIsLavaChallenge.ID)));
         var session = SESSIONS.get(server);
         if (!active || session != null && (session.state != state
-                || session.activation != state.getActivationSerial())) {
+                || session.activation != state.getChallengeGeneration(FloorIsLavaChallenge.ID))) {
             clear(server);
             session = null;
         }
         if (active && session == null && create) {
-            session = new Session(state, state.getActivationSerial(), new Marks(MAX_BLOCKS, MAX_SECTIONS));
+            session = new Session(state, state.getChallengeGeneration(FloorIsLavaChallenge.ID), new Marks(MAX_BLOCKS, MAX_SECTIONS));
             SESSIONS.put(server, session);
         }
         return session;

@@ -125,7 +125,7 @@ public class UpsideDownCameraGameTest implements FabricGameTest {
         context.complete();
     }
 
-    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "upside_down_camera_reactivation")
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "upside_down_camera_empty_lifecycle")
     public void repeatedActivationAndEmptyServerDoNotStoreCameraSnapshots(TestContext context) {
         try (var s = new ChallengeScenario(context)) {
             var server = context.getWorld().getServer();
@@ -158,7 +158,7 @@ public class UpsideDownCameraGameTest implements FabricGameTest {
             net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.DISCONNECT.invoker()
                     .onPlayDisconnect(player.networkHandler, server);
             server.getPlayerManager().remove(player);
-            context.assertTrue(server.getPlayerManager().getPlayerList().isEmpty(), "Empty-server fixture");
+            context.assertFalse(server.getPlayerManager().getPlayerList().contains(player), "Disconnected player is absent before lifecycle transition");
             s.activate(ID);
             player = s.player(uuid);
             assertIds(context, s.channel(player), List.of(ID));

@@ -47,7 +47,7 @@ public final class WarrantyExpiredChallenge extends Challenge {
 
         Session(ServerPlayerEntity player, CurseCycleState state, int now) {
             this.state = state; world = player.getServerWorld();
-            activation = state.getActivationSerial(); mode = player.interactionManager.getGameMode();
+            activation = state.getChallengeGeneration(ID); mode = player.interactionManager.getGameMode();
             lastTick = now - 1;
         }
     }
@@ -61,7 +61,7 @@ public final class WarrantyExpiredChallenge extends Challenge {
         var session = sessions.get(player);
         // Do not carry elapsed time across a different player, activation or inactive period.
         if (session == null || session.world != player.getServerWorld()
-                || session.state != state || session.activation != state.getActivationSerial()
+                || session.state != state || session.activation != state.getChallengeGeneration(ID)
                 || session.mode != player.interactionManager.getGameMode() || now - session.lastTick > 1) {
             session = new Session(player, state, now); sessions.put(player, session);
         }

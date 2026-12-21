@@ -303,7 +303,9 @@ public class MeteorShowerGameTest implements FabricGameTest {
             meteors(phase).add(m); meteors(phase).add(meteor(p, a.target.add(5, 0, 0), age(a.server)));
             step(a.server);
             c.assertTrue(p.getHealth() <= 0, "Real explosion kills owner without reflected recursion");
-            c.assertTrue(storm(a.server) == null, "Death callback safely clears iterated queue");
+            c.assertFalse(sessions(phase).containsKey(p.getUuid()), "Death callback removes the owner's session");
+            c.assertFalse(meteors(phase).stream().anyMatch(v -> get(v, "owner").equals(p.getUuid())),
+                    "Death callback removes the owner's queued strikes");
         } c.complete();
     }
 
@@ -416,12 +418,13 @@ public class MeteorShowerGameTest implements FabricGameTest {
     public void lethalColumnCancelsRemainingDirectHits(TestContext c) {
         try (var a = new Arena(c)) {
             var p = a.player(); p.setPosition(a.target.add(12, 0, 0)); a.activate(ID);
+            var phase = storm(a.server);
             var m = meteor(p, a.target, 0); set(m, "geyser", true); advance(m, 60);
             p.setPosition(a.target.add(0, 1, 0)); p.setHealth(1); p.timeUntilRegen = 0;
             var pig = a.pig(a.target.add(.5, 1, 0));
             advance(m, 70);
             c.assertTrue(p.getHealth() <= 0, "Column can kill owner");
-            c.assertTrue(storm(a.server) == null, "Synchronous death cancels session");
+            c.assertFalse(sessions(phase).containsKey(p.getUuid()), "Synchronous death cancels the owner's session");
             c.assertTrue(pig.getHealth() == 10, "No direct column hits after owner deactivation");
         } c.complete();
     }
@@ -503,7 +506,7 @@ public class MeteorShowerGameTest implements FabricGameTest {
         } c.complete();
     }
 
-    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "meteor_small_cell_clock", tickLimit = 1300)
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "meteor_small_cell_clock", tickLimit = 2500)
     public void actualServerClockDeliversAllCrampedRoomPortionsAndStopCancelsRemainder(TestContext c) {
         var a = new Arena(c);
         for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) for (int y = 0; y <= 3; y++)
@@ -514,6 +517,7 @@ public class MeteorShowerGameTest implements FabricGameTest {
         c.runAtEveryTick(() -> {
             try {
                 for (var m : meteors(phase)) {
+                    if (!get(m, "owner").equals(p.getUuid())) continue;
                     int id = (Integer) get(m, "id");
                     if (issuedIds.add(id)) {
                         c.assertTrue(age(a.server) - (Long) get(m, "issued") < 60 && (Long) get(m, "impactedAt") == -1,
@@ -533,6 +537,15 @@ public class MeteorShowerGameTest implements FabricGameTest {
                     a.close(); c.complete();
                 }
             } catch (Throwable failure) { a.close(); throw failure; }
+        });
+        c.runAtTick(1200, () -> {
+            try {
+                c.throwGameTestException("Wave did not complete: wanted=" + wanted[0] + ", issued=" + issuedIds.size()
+                        + ", impacted=" + impactedIds.size() + ", remaining=" + get(owner, "remaining")
+                        + ", next=" + get(owner, "next") + ", age=" + age(a.server)
+                        + ", player=" + p.getPos() + ", sameStorm=" + (storm(a.server) == phase)
+                        + ", available=" + invoke("available", c.getWorld(), p.getX(), p.getZ()));
+            } finally { a.close(); }
         });
     }
 

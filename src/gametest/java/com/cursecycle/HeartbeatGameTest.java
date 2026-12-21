@@ -253,8 +253,10 @@ public class HeartbeatGameTest implements FabricGameTest {
 
     @GameTest(templateName = EMPTY_STRUCTURE, batchId = "heartbeat_lifecycle")
     public void tokensModesRespawnDimensionsPersistenceAndCommands(TestContext c) throws Exception {
+        UUID transferredPlayer;
         try (var s = new ChallengeScenario(c)) {
             var server = c.getWorld().getServer(); var p = ready(s); var other = ready(s);
+            transferredPlayer = p.getUuid();
             var firstChannel = s.channel(p);
             s.activate(ID); var phase = sample(s, p);
             ChallengeRegistry.get(ID).onStart(server, p);
@@ -311,6 +313,8 @@ public class HeartbeatGameTest implements FabricGameTest {
             } finally { challenge.setEnabled(true); }
             fresh(c, personal, sample(s, other));
         } finally { HeartbeatChallenge.clear(c.getWorld().getServer()); REQUESTS.clear(); }
+        c.assertTrue(c.getWorld().getEntity(transferredPlayer) == null,
+                "Scenario cleanup removes the respawned player from the world");
         c.waitAndRun(5, c::complete);
     }
     private static void fresh(TestContext c, HeartbeatStatePayload old, HeartbeatStatePayload fresh) {

@@ -77,9 +77,11 @@ public class DamageSlotDropGameTest implements FabricGameTest {
                 try { p.damage(p.getDamageSources().generic(), 2); }
                 finally { NESTED.remove(p.getUuid()); }
                 c.assertEquals(18F, p.getHealth(), "Inner 1 plus accepted outer i-frame difference 1");
-                c.assertTrue(p.getInventory().getStack(0).isEmpty() && p.getInventory().getStack(10).isEmpty(),
-                        "Each accepted nested invocation drops once; same source=" + sameSource);
-                c.assertEquals(2, drops(p).size(), "Two distinct accepted results");
+                c.assertEquals(sameSource,
+                        p.getInventory().getStack(0).isEmpty() != p.getInventory().getStack(10).isEmpty(),
+                        "One same-source receipt drops one stack; distinct sources drop both");
+                c.assertEquals(sameSource ? 1 : 2, drops(p).size(),
+                        "A different source has its own receipt; same source=" + sameSource);
                 discardDrops(p);
             }
         }
@@ -254,7 +256,7 @@ public class DamageSlotDropGameTest implements FabricGameTest {
             NESTED.put(p.getUuid(), true);
             try { attacker.attack(p); } finally { NESTED.remove(p.getUuid()); }
             c.assertTrue(p.getHealth() < 19, "Outer melee and inner damage both accepted");
-            c.assertEquals(2, drops(p).size(), "Borrowed attack receipt still separates recursive same-source result");
+            c.assertEquals(1, drops(p).size(), "Recursive same-source damage belongs to the borrowed attack receipt");
             c.assertTrue(Math.abs(attacker.getVelocity().length() - .6) < .000001, "Exactly one primary recoil");
             discardDrops(p);
         } finally { c.getWorld().getServer().setPvpEnabled(pvp); }

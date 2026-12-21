@@ -203,14 +203,14 @@ public class AdhdNoStandingStillGameTest implements FabricGameTest {
                 duration(boatRider, 200);
                 var wither = boatRider.getStatusEffect(StatusEffects.WITHER);
                 var speed = boatRider.getStatusEffect(StatusEffects.SPEED);
-                CycleManager.activateChallenge(server, state, "no_sprint");
+                CycleManager.activateChallenge(server, state, "test_easy");
                 context.assertTrue(wither == boatRider.getStatusEffect(StatusEffects.WITHER), "Stop leaves existing Wither to expire naturally");
                 context.assertTrue(speed == boatRider.getStatusEffect(StatusEffects.SPEED), "Stop preserves unrelated effects");
                 UUID reconnectId = boatRider.getUuid();
                 for (var connection : List.copyOf(connections)) disconnect(connection.player);
                 context.assertTrue(server.getPlayerManager().getPlayerList().isEmpty(), "Control: nobody is online");
                 CycleManager.activateChallenge(server, state, AdhdNoStandingStillChallenge.ID);
-                CycleManager.activateChallenge(server, state, "test_easy");
+                CycleManager.activateChallenge(server, state, "no_sprint");
                 CycleManager.activateChallenge(server, state, AdhdNoStandingStillChallenge.ID);
                 boatRider = connect(reconnectId, GameMode.SURVIVAL);
                 boatRider.removeStatusEffect(StatusEffects.WITHER);
@@ -230,7 +230,7 @@ public class AdhdNoStandingStillGameTest implements FabricGameTest {
                 duration(boatRider, 200);
                 UUID id = boatRider.getUuid();
                 disconnect(boatRider);
-                CycleManager.activateChallenge(server, state, "test_easy");
+                CycleManager.activateChallenge(server, state, "no_sprint");
                 boatRider = connect(id, GameMode.SURVIVAL);
                 boatRider.removeStatusEffect(StatusEffects.WITHER);
             });

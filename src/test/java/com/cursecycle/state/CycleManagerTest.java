@@ -167,6 +167,26 @@ class CycleManagerTest {
         assertFalse(state.getActiveChallengeIds().isEmpty());
         assertNull(state.getNextChallengeId());
     }
+
+    @Test
+    void overlayTimingIsIndependentOfClassicTimingAndRoundTripsInNbt() {
+        config.challengeIntervalDays = 9;
+        config.overlayIntervalDays = 2.5;
+        config.overlayNoticeDays = 0.5;
+        state.switchMode(true, 7_000);
+        state.setAppliedOverlayLimit(4);
+        assertEquals(1_200, CycleManager.ticksUntilNext(state, config, 7_000));
+
+        state.setInitialPreparationTicks(0);
+        state.setInitialWheelTicks(-1);
+        state.setInitialPreparationComplete();
+        assertEquals(60_000, CycleManager.ticksUntilNext(state, config, 7_000));
+
+        var loaded = CurseCycleState.createFromNbt(state.writeNbt(new net.minecraft.nbt.NbtCompound(), null), null);
+        assertTrue(loaded.isOverlayMode());
+        assertEquals(4, loaded.getOverlayLimitForSelection());
+    }
+
     @Test
     void playableDefaultsReplaceSavedTestAssignmentsWithoutResettingTheWorldClock() {
         config.applyChallengeToggles();

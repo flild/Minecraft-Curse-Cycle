@@ -85,10 +85,7 @@ public class FloorIsLavaChallenge extends Challenge {
 
     @Override
     public void onStop(MinecraftServer server, ServerPlayerEntity player) {
-        if (player == null) {
-            FloorIsLavaPlacements.clear(server);
-            lastPulses.clear();
-        } else {
+        if (player != null) {
             // The shared marks may still protect another PERSONAL recipient. The
             // activation serial and server tick clear them when the round actually ends.
             lastPulses.remove(player.getUuid());
@@ -96,6 +93,8 @@ public class FloorIsLavaChallenge extends Challenge {
                     .formatted(Formatting.GRAY), false);
         }
     }
+
+    @Override public void onStopWorld(MinecraftServer server) { clear(server); }
 
     @Override
     public void onPlayerLeave(MinecraftServer server, ServerPlayerEntity player) {

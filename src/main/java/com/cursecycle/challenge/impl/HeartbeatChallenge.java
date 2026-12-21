@@ -84,7 +84,7 @@ public final class HeartbeatChallenge extends Challenge {
     }
 
     private static long serial(ServerPlayerEntity player) {
-        return CurseCycleState.getServerState(player.getServer()).getActivationSerial();
+        return CurseCycleState.getServerState(player.getServer()).getChallengeGeneration(ID);
     }
     private static boolean active(ServerPlayerEntity player) {
         return !player.isRemoved() && ChallengeActivity.active(player, ID)

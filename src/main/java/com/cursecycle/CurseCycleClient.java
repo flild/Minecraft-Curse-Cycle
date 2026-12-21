@@ -44,6 +44,7 @@ public class CurseCycleClient implements ClientModInitializer {
             com.cursecycle.client.MeteorShowerVisuals.clear();
             ClientDataHolder.reset();
             com.cursecycle.client.ClientTimingSettings.reset();
+            com.cursecycle.client.ClientCurseCycleSettings.reset();
             ForcedThirdPersonCamera.apply(client);
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
@@ -51,6 +52,7 @@ public class CurseCycleClient implements ClientModInitializer {
             com.cursecycle.client.MeteorShowerVisuals.clear();
             ClientDataHolder.reset();
             com.cursecycle.client.ClientTimingSettings.reset();
+            com.cursecycle.client.ClientCurseCycleSettings.reset();
             ForcedThirdPersonCamera.apply(client);
         });
 
@@ -78,8 +80,9 @@ public class CurseCycleClient implements ClientModInitializer {
             while (openMenuKeyBinding.wasPressed()) {
                 if (client.currentScreen == null && client.player != null && ClientDataHolder.isSynced()) {
                     client.setScreen(new MainMenuScreen());
-                    if (ClientPlayNetworking.canSend(com.cursecycle.network.TimingSettingsRequestPayload.ID))
-                        ClientPlayNetworking.send(new com.cursecycle.network.TimingSettingsRequestPayload(false, 0, 0, 0));
+                    if (ClientPlayNetworking.canSend(com.cursecycle.network.CurseCycleSettingsRequestPayload.ID))
+                        ClientPlayNetworking.send(new com.cursecycle.network.CurseCycleSettingsRequestPayload(
+                                false, false, 1, 0, 0, 0, 0, 0, 0, java.util.List.of()));
                 }
             }
 
@@ -93,6 +96,8 @@ public class CurseCycleClient implements ClientModInitializer {
         diagnostics.stage("registering client network receivers");
         ClientPlayNetworking.registerGlobalReceiver(com.cursecycle.network.TimingSettingsPayload.ID, (payload, context) ->
                 context.client().execute(() -> com.cursecycle.client.ClientTimingSettings.receive(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(com.cursecycle.network.CurseCycleSettingsPayload.ID, (payload, context) ->
+                context.client().execute(() -> com.cursecycle.client.ClientCurseCycleSettings.receive(payload)));
         ClientPlayNetworking.registerGlobalReceiver(com.cursecycle.network.FoodHistoryPayload.ID, (payload, context) ->
                 context.client().execute(() -> ClientDataHolder.updateFoodHistory(payload.ids())));
 
@@ -119,7 +124,8 @@ public class CurseCycleClient implements ClientModInitializer {
                     payload.activeChallengeIds(),
                     payload.nextChallengeId(),
                     payload.historyChallengeIds(),
-                    payload.blockedDirection()
+                    payload.blockedDirection(),
+                    payload.cycleStatus()
                 );
                 ForcedThirdPersonCamera.apply(context.client());
             });
@@ -129,10 +135,10 @@ public class CurseCycleClient implements ClientModInitializer {
             context.client().execute(() -> {
                 if (!CurseCycleMod.getConfig().enableWheelAnimation) {
                     if (context.client().currentScreen instanceof WheelScreen) context.client().setScreen(null);
-                    WheelScreen.announceResult(payload.winnerId());
+                    WheelScreen.announceResult(payload.winnerId(), payload.overlayMode());
                     return;
                 }
-                context.client().setScreen(new WheelScreen(payload.candidateIds(), payload.winnerId()));
+                context.client().setScreen(new WheelScreen(payload.candidateIds(), payload.winnerId(), payload.overlayMode()));
             });
         });
 

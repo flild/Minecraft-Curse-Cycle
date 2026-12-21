@@ -31,7 +31,7 @@ import java.util.UUID;
 
 public class FloorIsWaterGameTest implements FabricGameTest {
     // Keep changes to the shared challenge state in one synchronous test.
-    @GameTest(templateName = EMPTY_STRUCTURE)
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "floor_is_water_lifecycle")
     public void waterContactAndLifecycle(TestContext context) throws Exception {
         var world = context.getWorld();
         var server = world.getServer();
@@ -171,7 +171,7 @@ public class FloorIsWaterGameTest implements FabricGameTest {
         context.assertFalse(player.isAlive(), "Water must remain lethal alongside another challenge");
         player = respawn(context, player);
 
-        CycleManager.activateChallenge(server, state, "test_easy");
+        CycleManager.activateChallenge(server, state, "no_sprint");
         move(player, water, 0.5, 0.1, 0.5);
         tick(context);
         context.assertTrue(player.isAlive(), "Water must be safe after the challenge stops");

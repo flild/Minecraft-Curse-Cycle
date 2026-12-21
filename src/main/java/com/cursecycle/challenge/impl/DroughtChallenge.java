@@ -34,7 +34,7 @@ public final class DroughtChallenge extends Challenge {
         final long activation;
         int lastTick;
         Sweep(CurseCycleState state, int now) {
-            this.state = state; activation = state.getActivationSerial(); lastTick = now - 1;
+            this.state = state; activation = state.getChallengeGeneration(ID); lastTick = now - 1;
         }
     }
     private static final class Feedback {
@@ -91,7 +91,7 @@ public final class DroughtChallenge extends Challenge {
         var state = CurseCycleState.getServerState(server);
         int now = server.getTicks();
         var sweep = SWEEPS.get(server);
-        if (sweep == null || sweep.state != state || sweep.activation != state.getActivationSerial()) {
+        if (sweep == null || sweep.state != state || sweep.activation != state.getChallengeGeneration(ID)) {
             sweep = new Sweep(state, now); SWEEPS.put(server, sweep);
         }
         // One server-wide pass, independent of repeated callbacks or effective-ID duplication.
@@ -114,6 +114,7 @@ public final class DroughtChallenge extends Challenge {
         }
     }
     public static void clear(MinecraftServer server) { SWEEPS.remove(server); }
+    @Override public void onStopWorld(MinecraftServer server) { clear(server); }
     @Override public void setEnabled(boolean enabled) {
         super.setEnabled(enabled);
         if (!enabled) SWEEPS.clear();

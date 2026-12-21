@@ -82,8 +82,8 @@ public final class SkeletonHunterChallenge extends Challenge {
     private static Runtime runtime(MinecraftServer server) {
         var rt = RUNTIMES.computeIfAbsent(server, ignored -> new Runtime());
         var state = CurseCycleState.getServerState(server);
-        if (rt.state != state || rt.activation != state.getActivationSerial()) {
-            rt.pursuits.clear(); rt.state = state; rt.activation = state.getActivationSerial();
+        if (rt.state != state || rt.activation != state.getChallengeGeneration(ID)) {
+            rt.pursuits.clear(); rt.state = state; rt.activation = state.getChallengeGeneration(ID);
         }
         return rt;
     }
@@ -108,7 +108,7 @@ public final class SkeletonHunterChallenge extends Challenge {
         if (owner == null) return false;
         var state = CurseCycleState.getServerState(world.getServer());
         var rec = record(world.getServer(), owner);
-        return mark.cursecycle$hunterActivation() == state.getActivationSerial()
+        return mark.cursecycle$hunterActivation() == state.getChallengeGeneration(ID)
                 && rec.containsUuid("hunter") && mob.getUuid().equals(rec.getUuid("hunter"))
                 && rec.containsUuid("token") && rec.getUuid("token").equals(mark.cursecycle$hunterToken());
     }
@@ -250,7 +250,7 @@ public final class SkeletonHunterChallenge extends Challenge {
         mob.setVelocity(Vec3d.ZERO); mob.fallDistance = 0;
         var token = UUID.randomUUID();
         ((HunterMark) mob).cursecycle$markHunter(player.getUuid(), token,
-                CurseCycleState.getServerState(server).getActivationSerial());
+                CurseCycleState.getServerState(server).getChallengeGeneration(ID));
         // Invalidate the disk copy BEFORE spawning its successor, including a later load in another dimension.
         rec.putUuid("hunter", mob.getUuid()); rec.putUuid("token", token);
         CurseCycleState.getServerState(server).markDirty();

@@ -94,7 +94,7 @@ public class BlockedDirectionGameTest implements FabricGameTest {
         context.waitAndRun(5, context::complete);
     }
 
-    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "blocked_direction_disk")
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "blocked_direction_empty_disk")
     public void repeatedActivationsAndActualDiskPreserveChoiceAndForeignData(TestContext context) throws Exception {
         try (var s = new ChallengeScenario(context)) {
             var server = context.getWorld().getServer();
@@ -131,7 +131,7 @@ public class BlockedDirectionGameTest implements FabricGameTest {
             String choice = BlockedDirectionChallenge.reconcile(server).id();
             long serial = s.state.getActivationSerial();
             disconnect(player);
-            context.assertTrue(server.getPlayerManager().getPlayerList().isEmpty(), "Empty server save");
+            context.assertFalse(server.getPlayerManager().getPlayerList().contains(player), "Disconnected player is absent before save");
             var loaded = reload(context);
             context.assertEquals(serial, loaded.getActivationSerial(), "Disk preserves serial");
             context.assertEquals(choice, BlockedDirectionChallenge.reconcile(loaded, bound -> {

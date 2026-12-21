@@ -79,12 +79,12 @@ public class BitterExperienceGameTest implements FabricGameTest {
                     float before = player.getHealth();
                     int xp = player.totalExperience;
                     pickup(player, value);
-                    health(context, player, before - 1, "One damage, independent of XP value");
+                    health(context, player, before - 4, "Four damage, independent of XP value");
                     context.assertEquals(xp + value, player.totalExperience, "All XP granted once");
                     context.assertEquals(xp + value, requests.getLast().xp(), "XP granted before damage request");
                 }
                 context.assertEquals(3, requests.size(), "Exactly one request per successful pickup");
-                context.assertTrue(requests.stream().allMatch(r -> r.damage() == 1F), "Every request is one health unit");
+                context.assertTrue(requests.stream().allMatch(r -> r.damage() == 4F), "Every request is four health units");
                 int count = requests.size();
                 float hp = player.getHealth();
                 dispatcher.execute("experience add " + player.getName().getString() + " 12 points", source);
@@ -112,12 +112,13 @@ public class BitterExperienceGameTest implements FabricGameTest {
                 context.assertTrue(merged.isRemoved(), "Last portion discards orb");
                 context.assertEquals(xp + 21, player.totalExperience, "Merged XP is not duplicated");
                 context.assertEquals(count + 3, requests.size(), "Each merged portion requests damage during i-frames");
-                health(context, player, hp - 1, "Vanilla i-frames block subsequent equal requests");
+                health(context, player, hp - 4, "Vanilla i-frames block subsequent equal requests");
                 context.assertEquals(20, player.timeUntilRegen, "Damage does not clear vanilla i-frames");
 
                 var tool = new ItemStack(Items.DIAMOND_PICKAXE);
                 tool.addEnchantment(player.getRegistryManager().get(RegistryKeys.ENCHANTMENT).entryOf(Enchantments.MENDING), 1);
                 tool.setDamage(100);
+                player.setHealth(20);
                 player.setStackInHand(Hand.MAIN_HAND, tool);
                 player.timeUntilRegen = 0;
                 xp = player.totalExperience;
@@ -130,8 +131,8 @@ public class BitterExperienceGameTest implements FabricGameTest {
                 tool.setDamage(10);
                 player.timeUntilRegen = 0;
                 pickup(player, 7);
-                context.assertEquals(0, tool.getDamage(), "Partial Mending finishes repair");
-                context.assertEquals(xp + 2, player.totalExperience, "Only the remaining XP is awarded");
+                context.assertEquals(0, tool.getDamage(), "Remaining Mending completes repair");
+                context.assertEquals(xp + 2, player.totalExperience, "Only XP left after Mending is awarded");
                 player.setStackInHand(Hand.MAIN_HAND, ItemStack.EMPTY);
 
                 player.equipStack(EquipmentSlot.CHEST, new ItemStack(Items.NETHERITE_CHESTPLATE));
@@ -140,11 +141,11 @@ public class BitterExperienceGameTest implements FabricGameTest {
                 player.setHealth(20);
                 player.timeUntilRegen = 0;
                 pickup(player, 1);
-                health(context, player, 19, "Armor does not reduce damage");
+                health(context, player, 16, "Armor does not reduce damage");
                 player.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 200, 0));
                 player.timeUntilRegen = 0;
                 pickup(player, 1);
-                health(context, player, 18.2F, "Resistance reduces damage normally");
+                health(context, player, 12.8F, "Resistance reduces damage normally");
                 player.clearStatusEffects();
                 player.addStatusEffect(new StatusEffectInstance(StatusEffects.ABSORPTION, 200, 0));
                 player.setAbsorptionAmount(2);
@@ -152,8 +153,8 @@ public class BitterExperienceGameTest implements FabricGameTest {
                 player.timeUntilRegen = 0;
                 hp = player.getHealth();
                 pickup(player, 1);
-                health(context, player, hp, "Absorption protects health");
-                context.assertEquals(1F, player.getAbsorptionAmount(), "One absorption consumed");
+                health(context, player, hp - 2, "Absorption absorbs two of four damage");
+                context.assertEquals(0F, player.getAbsorptionAmount(), "Available absorption is consumed first");
                 player.setAbsorptionAmount(0);
 
                 var type = player.getRegistryManager().get(RegistryKeys.DAMAGE_TYPE).entryOf(BitterExperienceChallenge.DAMAGE_TYPE);
@@ -175,7 +176,7 @@ public class BitterExperienceGameTest implements FabricGameTest {
                 count = requests.size();
                 pickup(player, 1);
                 context.assertEquals(count, requests.size(), "Dead player causes no further damage request");
-                context.assertTrue(requests.stream().allMatch(r -> r.damage() == 1F), "Every observed pickup requests exactly one damage");
+                context.assertTrue(requests.stream().allMatch(r -> r.damage() == 4F), "Every observed pickup requests four damage");
             } finally {
                 REQUESTS.remove(player.getUuid());
             }
@@ -206,7 +207,7 @@ public class BitterExperienceGameTest implements FabricGameTest {
                 c.assertEquals(xp + 7, requests.getFirst().xp(), "Outer XP precedes outer request");
                 c.assertEquals(xp + 14, requests.getLast().xp(), "Inner XP precedes inner request");
                 c.assertEquals(xp + 14, p.totalExperience, "Nested XP distributed once per portion");
-                health(c, p, 19, "Nested equal requests retain i-frames");
+                health(c, p, 16, "Nested equal requests retain i-frames");
                 c.assertEquals(0, portions(merged), "Both portions consumed");
                 c.assertTrue(merged.isRemoved(), "Merged orb exhausted");
                 var drops = p.getServerWorld().getEntitiesByClass(ItemEntity.class, p.getBoundingBox().expand(2), e -> e.getStack().isOf(Items.DIAMOND));
@@ -224,7 +225,7 @@ public class BitterExperienceGameTest implements FabricGameTest {
                 pickup(p, 11);
                 c.assertEquals(3, requests.size(), "Cancelled damage still has exactly one request");
                 c.assertEquals(xp + 11, p.totalExperience, "Cancellation does not undo vanilla XP");
-                health(c, p, 19, "Cancelled request does no damage");
+                health(c, p, 16, "Cancelled request does no damage");
                 c.assertEquals(1, p.getInventory().getStack(10).getCount(), "Cancelled request does not drop");
                 CANCELLED.remove(p.getUuid());
 
@@ -232,8 +233,8 @@ public class BitterExperienceGameTest implements FabricGameTest {
                 p.timeUntilRegen = 0;
                 p.getInventory().setStack(11, new ItemStack(Items.DIAMOND));
                 NESTED.put(p.getUuid(), () -> pickup(p, 1));
-                p.damage(p.getDamageSources().generic(), 2);
-                health(c, p, 17, "Nested pickup and remaining outer damage retain vanilla reduction");
+                p.damage(p.getDamageSources().generic(), 8);
+                health(c, p, 8, "Nested pickup and stronger outer damage retain vanilla reduction");
                 c.assertEquals(4, requests.size(), "Generic damage itself never becomes an XP request");
                 c.assertTrue(p.getInventory().getStack(10).isEmpty() && p.getInventory().getStack(11).isEmpty(),
                         "Both accepted nested damage results react independently");
@@ -244,7 +245,7 @@ public class BitterExperienceGameTest implements FabricGameTest {
                 p.getInventory().setStack(10, new ItemStack(Items.DIAMOND));
                 p.timeUntilRegen = 0;
                 pickup(p, 1);
-                health(c, p, 17, "Resistance V fully blocks actual damage");
+                health(c, p, 8, "Resistance V fully blocks actual damage");
                 c.assertEquals(5, requests.size(), "Fully mitigated pickup still requests once");
                 c.assertEquals(1, p.getInventory().getStack(10).getCount(), "No accepted loss means no reaction");
             } finally {
@@ -293,15 +294,15 @@ public class BitterExperienceGameTest implements FabricGameTest {
                     if (step == 4) {
                         c.assertEquals(3, requests.size(), "Three consumed portions in five collision attempts");
                         c.assertEquals(xp + 21, p.totalExperience, "All merged XP once");
-                        health(c, p, 19, "i-frames suppress second and third actual damage");
+                        health(c, p, 16, "i-frames suppress second and third actual damage");
                     }
                     if (step == 25) {
                         c.assertEquals(0, p.timeUntilRegen, "i-frames naturally expired");
                         float before = p.getHealth();
-                        health(c, p, 19, "No natural regeneration in this control");
+                        health(c, p, 16, "No natural regeneration in this control");
                         pickup(p, 1);
                         c.assertEquals(4, requests.size(), "New pickup after natural i-frame expiry");
-                        health(c, p, before - 1, "Separated pickup deals one more damage");
+                        health(c, p, before - 4, "Separated pickup deals four more damage");
                         REQUESTS.remove(p.getUuid());
                         closed[0] = true;
                         s.close();
@@ -332,13 +333,13 @@ public class BitterExperienceGameTest implements FabricGameTest {
                 p.timeUntilRegen = 0;
                 int xp = p.totalExperience;
                 pickup(p, 1);
-                health(c, p, 19, "Overlapping scopes and repeated IDs still one result");
+                health(c, p, 16, "Overlapping scopes and repeated IDs still one result");
                 c.assertEquals(xp + 1, p.totalExperience, "No duplicate XP on reactivation");
                 s.state.getPersonalActiveChallenges().clear();
                 s.activate("no_sprint");
                 p.timeUntilRegen = 0;
                 pickup(p, 1);
-                health(c, p, 19, "End never heals or damages on future pickup");
+                health(c, p, 16, "End never heals or damages on future pickup");
             }
             s.activate("bitter_experience");
             p.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, 777));
@@ -352,10 +353,10 @@ public class BitterExperienceGameTest implements FabricGameTest {
             pm.set(CurseCycleState.STATE_KEY, loaded);
             p = s.player(uuid);
             c.assertEquals(xp, p.totalExperience, "Actual playerdata retains XP");
-            health(c, p, 19, "Active reconnect does not heal or replay damage");
+            health(c, p, 16, "Active reconnect does not heal or replay damage");
             expireLoginProtection(p);
             pickup(p, 7);
-            health(c, p, 18, "Active disk state applies only to new pickup");
+            health(c, p, 12, "Active disk state applies only to new pickup");
             c.assertEquals(xp + 7, p.totalExperience, "New XP granted once after disk reload");
             p.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, 777));
             disconnect(p);
@@ -366,10 +367,10 @@ public class BitterExperienceGameTest implements FabricGameTest {
             p = s.player(uuid);
             c.assertEquals(777, p.getStatusEffect(StatusEffects.SPEED).getDuration(), "Foreign effect unchanged at offline end");
             c.assertEquals(7, p.getInventory().getStack(10).getCount(), "Foreign inventory unchanged");
-            health(c, p, 18, "Ended reconnect does not restore health snapshot");
+            health(c, p, 12, "Ended reconnect does not restore health snapshot");
             expireLoginProtection(p);
             pickup(p, 7);
-            health(c, p, 18, "Ended disk state never restores pickup damage");
+            health(c, p, 12, "Ended disk state never restores pickup damage");
             c.assertEquals(xp + 14, p.totalExperience, "Ordinary XP still granted");
             p.setSprinting(true);
             c.assertTrue(!p.isSprinting(), "No sprint still active after offline end");
@@ -389,7 +390,7 @@ public class BitterExperienceGameTest implements FabricGameTest {
             var player = ready(scenario);
             scenario.activate("double_challenge:bitter_experience,no_sprint");
             pickup(player, 1);
-            health(context, player, 19, "Double challenge works solo");
+            health(context, player, 16, "Double challenge works solo");
             player.setSprinting(true);
             context.assertTrue(!player.isSprinting(), "No sprint remains active");
             for (var mode : new GameMode[]{GameMode.CREATIVE, GameMode.SPECTATOR, GameMode.ADVENTURE, GameMode.SURVIVAL}) {
@@ -397,29 +398,29 @@ public class BitterExperienceGameTest implements FabricGameTest {
                 player.timeUntilRegen = 0;
                 float before = player.getHealth();
                 pickup(player, 1);
-                health(context, player, before - (mode == GameMode.SURVIVAL || mode == GameMode.ADVENTURE ? 1 : 0), "Mode " + mode);
+                health(context, player, before - (mode == GameMode.SURVIVAL || mode == GameMode.ADVENTURE ? 4 : 0), "Mode " + mode);
             }
             var challenge = ChallengeRegistry.get("bitter_experience");
             challenge.setEnabled(false);
             try {
                 player.timeUntilRegen = 0;
                 pickup(player, 1);
-                health(context, player, 17, "Disabled challenge does not intervene outside i-frames");
+                health(context, player, 8, "Disabled challenge does not intervene outside i-frames");
             } finally {
                 challenge.setEnabled(true);
             }
 
             var late = ready(scenario);
             pickup(late, 1);
-            health(context, late, 19, "Late join independently affected");
+            health(context, late, 16, "Late join independently affected");
             scenario.state.getActiveChallengeIds().clear();
             scenario.state.getPersonalActiveChallengeIds(player.getUuid()).add("bitter_experience");
             player.timeUntilRegen = 0;
             pickup(player, 1);
-            health(context, player, 16, "Personal activation works");
+            health(context, player, 4, "Personal activation works");
             late.timeUntilRegen = 0;
             pickup(late, 1);
-            health(context, late, 19, "Personal activation does not leak to another player");
+            health(context, late, 16, "Personal activation does not leak to another player");
             scenario.state.getPersonalActiveChallengeIds(player.getUuid()).clear();
             scenario.activate("bitter_experience");
             player.timeUntilRegen = 0;
@@ -428,11 +429,11 @@ public class BitterExperienceGameTest implements FabricGameTest {
             player = scenario.respawn(player, false);
             expireLoginProtection(player);
             pickup(player, 1);
-            health(context, player, 19, "Respawn has exactly one pickup effect");
+            health(context, player, 16, "Respawn has exactly one pickup effect");
             player = scenario.respawn(player, true);
             expireLoginProtection(player);
             pickup(player, 1);
-            health(context, player, 18, "Replacement living entity has no stale pickup state");
+            health(context, player, 12, "Replacement living entity has no stale pickup state");
 
             var persistence = context.getWorld().getPersistentStateManager();
             scenario.state.markDirty();
@@ -442,11 +443,11 @@ public class BitterExperienceGameTest implements FabricGameTest {
             persistence.set(CurseCycleState.STATE_KEY, loaded);
             player.timeUntilRegen = 0;
             pickup(player, 1);
-            health(context, player, 17, "Real persistent-state disk load restores activation");
+            health(context, player, 8, "Real persistent-state disk load restores activation");
             CycleManager.activateChallenge(player.getServer(), loaded, "no_sprint");
             player.timeUntilRegen = 0;
             pickup(player, 1);
-            health(context, player, 17, "Ending stops future damage without healing");
+            health(context, player, 8, "Ending stops future damage without healing");
             player.setSprinting(true);
             context.assertTrue(!player.isSprinting(), "Other mechanic remains after ending");
 
@@ -469,6 +470,7 @@ public class BitterExperienceGameTest implements FabricGameTest {
                 context.getWorld().setBlockState(pos, Blocks.STONE.getDefaultState(), Block.FORCE_STATE | Block.NOTIFY_LISTENERS);
             player.teleport(context.getWorld(), origin.x, origin.y, origin.z, 0, 0);
             CycleManager.activateChallenge(player.getServer(), loaded, "double_challenge:bitter_experience,damage_teleport");
+            player.setHealth(20);
             player.timeUntilRegen = 0;
             pickup(player, 7);
             context.assertTrue(Math.abs(Math.hypot(player.getX() - origin.x, player.getZ() - origin.z) - 5) < 1.0E-6,
@@ -482,12 +484,12 @@ public class BitterExperienceGameTest implements FabricGameTest {
             player.timeUntilRegen = 0;
             pickup(player, 1);
             player.heal(10);
-            health(context, player, before - 1, "No healing blocks compensation for pickup damage");
+            health(context, player, before - 4, "No healing blocks compensation for pickup damage");
             CycleManager.activateChallenge(player.getServer(), loaded, "double_challenge:bitter_experience,one_heart");
             context.assertEquals(2F, player.getMaxHealth(), "One heart keeps its low maximum");
             player.timeUntilRegen = 0;
             pickup(player, 1);
-            health(context, player, 1, "Pickup remains one damage under the one-heart cap");
+            health(context, player, 0, "Pickup remains lethal under the one-heart cap");
         }
         context.waitAndRun(5, context::complete);
     }

@@ -146,4 +146,14 @@ class CurseCycleConfigTest {
         assertTrue(ChallengeRegistry.get("gills").isEnabled());
     }
 
+    @Test
+    void overlayLimitsAcceptSixtyAndOneThousandWithoutRegistryClamping() {
+        var config = new CurseCycleConfig();
+        for (int limit : new int[]{60, 1000}) {
+            config.overlayMaxActiveChallenges = limit;
+            config.validate();
+            assertEquals(limit, config.overlayMaxActiveChallenges);
+        }
+    }
+
 }

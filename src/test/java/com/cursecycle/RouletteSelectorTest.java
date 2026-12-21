@@ -168,6 +168,55 @@ class RouletteSelectorTest {
         assertFalse(children.contains("no_sprint"));
         assertEquals(children, ChallengeUtils.resolveToActiveIds(result.getEncodedWinnerId()));
     }
+
+    @Test
+    void overlayWheelExcludesKnownConflictsAndRetainsThemInTheBag() {
+        state.switchMode(true, 0);
+        ChallengeRegistry.get("test_easy").setEnabled(true);
+        config.difficultyWeightsByDay = Map.of("1", List.of(100, 0, 0));
+        state.getActiveChallengeIds().addAll(List.of("stuck_throttle", "no_sprint"));
+        List<String> conflicts = List.of("blocked_direction");
+        state.getCurrentPool().addAll(conflicts);
+
+        var result = RouletteSelector.selectNextChallenge(config, state);
+
+        assertNotNull(result);
+        assertTrue(result.wheelItems.stream().noneMatch(c -> conflicts.contains(c.getId())));
+        assertTrue(state.getCurrentPool().containsAll(conflicts),
+                "Temporarily incompatible entries remain available for a later active set");
+        assertFalse(result.wheelItems.stream().anyMatch(c -> c.getId().equals("double_challenge")));
+    }
+
+    @Test
+    void overlayWheelNeverDrawsAnAlreadyActiveChallenge() {
+        state.switchMode(true, 0);
+        state.setAppliedOverlayLimit(2);
+        state.getActiveChallengeIds().addAll(List.of("no_sprint", "no_jumping"));
+        state.getCurrentPool().add("no_sprint");
+
+        var result = RouletteSelector.selectNextChallenge(config, state);
+
+        assertNotNull(result);
+        assertTrue(result.wheelItems.stream().noneMatch(c -> state.getActiveChallengeIds().contains(c.getId())));
+    }
+
+    @Test
+    void overlayCanRepeatItsOnlyCompatibleCandidateWithoutDroppingBlockedIds() {
+        state.switchMode(true, 0);
+        state.getActiveChallengeIds().add("stuck_throttle");
+        ChallengeRegistry.getAll().forEach(c -> c.setEnabled(c.getId().equals("no_sprint")
+                || c.getId().equals("test_easy") || c.getId().equals("blocked_direction")));
+        state.setLastDrawnChallengeId("test_easy");
+        state.getCurrentPool().addAll(List.of("test_easy", "blocked_direction"));
+        ChallengeRegistry.get("test_easy").setEnabled(true);
+
+        var result = RouletteSelector.selectNextChallenge(config, state);
+
+        assertNotNull(result);
+        assertEquals("test_easy", result.winner.getId());
+        assertTrue(state.getCurrentPool().contains("blocked_direction"));
+    }
+
     @Test
     void playableDefaultsRemoveOldPlaceholderPoolEntriesAndExcludeThemFromDoubleChallenges() {
         config.challengeToggles.clear(); // A config saved by the previous build.

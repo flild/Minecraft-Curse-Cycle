@@ -34,7 +34,8 @@ public final class TimingSettingsService {
         }
         var server = player.getServer();
         var state = CurseCycleState.getServerState(server);
-        CycleManager.applyTimingChange(state, old, next, server.getOverworld().getTimeOfDay());
+        if (!state.isOverlayMode())
+            CycleManager.applyTimingChange(state, old, next, server.getOverworld().getTimeOfDay());
         CycleManager.syncState(server, state, config);
         CurseCycleMod.LOGGER.info("{} changed Curse-Cycle timing: {} -> {}", player.getGameProfile().getName(), old, next);
         return TimingSettingsPayload.SAVED;

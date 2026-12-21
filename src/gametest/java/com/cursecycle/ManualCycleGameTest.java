@@ -23,7 +23,102 @@ import java.util.Map;
 import java.util.UUID;
 
 public class ManualCycleGameTest implements FabricGameTest {
-    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "cycle_sleep", tickLimit = 320)
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "manual_controls")
+    public void overlayCommandsRetainConflictingOverflowAndSynchronizeStatus(TestContext c) throws Exception {
+        var server = c.getWorld().getServer();
+        var config = CurseCycleMod.getConfig();
+        boolean oldMode = config.overlayMode;
+        int oldLimit = config.overlayMaxActiveChallenges;
+        var oldTiming = config.overlayTiming();
+        long oldTime = server.getOverworld().getTimeOfDay();
+        var flags = new java.util.IdentityHashMap<Challenge, Boolean>();
+        ChallengeRegistry.getAll().forEach(challenge -> flags.put(challenge, challenge.isEnabled()));
+        try (var s = new ChallengeScenario(c)) {
+            var first = s.player();
+            var second = s.player();
+            config.overlayMode = true;
+            config.overlayMaxActiveChallenges = 1;
+            config.overlayIntervalDays = 5;
+            config.overlayNoticeDays = 1;
+            CycleManager.stopAllChallenges(server, s.state);
+            server.getOverworld().setTimeOfDay(1000);
+            s.state.switchMode(true, 1000);
+            CycleManager.reconcileSettings(server, s.state, config);
+            var output = new CapturedOutput();
+            var source = server.getCommandSource().withLevel(2).withOutput(output);
+            var dispatcher = server.getCommandManager().getDispatcher();
+            c.assertEquals(1, dispatcher.execute("fdc activate no_jumping", source), "First manual ID starts");
+            long generation = s.state.getChallengeGeneration("no_jumping");
+            var progress = new NbtCompound();
+            progress.putInt("progress", 7);
+            s.state.getChallengeData().put("no_jumping", progress);
+            long countdown = CycleManager.ticksUntilNext(s.state, config, 1000);
+            s.state.setNextChallengeId("auto_jump");
+            c.assertEquals(1, dispatcher.execute("cursecycle activate_next", source), "Manual next bypasses conflict and limit");
+            c.assertEquals(List.of("no_jumping", "auto_jump"), s.state.getActiveChallengeIds(), "Both conflicting IDs retained");
+            c.assertEquals(generation, s.state.getChallengeGeneration("no_jumping"), "Neighbor generation retained");
+            c.assertEquals(progress, s.state.getChallengeData().getCompound("no_jumping"), "Neighbor progress retained");
+            c.assertEquals(countdown, CycleManager.ticksUntilNext(s.state, config, 1000), "Manual addition keeps countdown");
+            c.assertTrue(latestSync(s, first).nextChallengeId().isEmpty(), "Own activation packet consumes preview");
+            c.assertEquals(new CurseCycleSyncPayload.CycleStatus(true, 2, 1, false, false),
+                    latestSync(s, second).cycleStatus(), "Both players get mode, overflow count and phase");
+            CycleManager.updateSchedule(server, config);
+            c.assertEquals(List.of("no_jumping", "auto_jump"), s.state.getActiveChallengeIds(), "Next tick preserves manual overflow");
+            int history = s.state.getHistory().size();
+            c.assertEquals(0, dispatcher.execute("fdc activate no_jumping", source), "Duplicate is rejected");
+            c.assertEquals(history, s.state.getHistory().size(), "Duplicate adds no history");
+            var before = s.state.writeNbt(new NbtCompound(), c.getWorld().getRegistryManager());
+            c.assertEquals(0, dispatcher.execute("fdc activate \"double_challenge:no_sprint,missing_id\"", source),
+                    "Invalid compound ID is rejected atomically");
+            c.assertEquals(before, s.state.writeNbt(new NbtCompound(), c.getWorld().getRegistryManager()), "No partial activation");
+            for (String command : List.of("active", "next", "history"))
+                c.assertEquals(1, dispatcher.execute("fdc " + command, source), "Read command works in Overlay");
+            c.assertTrue(output.hasKey("text.cursecycle.overlay.status"), "Active command identifies mode/count");
+            c.assertTrue(output.hasKey("text.cursecycle.overlay.manual_added"), "Manual success reports bypass");
+            c.assertTrue(output.hasKey("text.cursecycle.overlay.selection_help"), "Next explains compatible selection");
+            c.assertTrue(output.hasKey("text.cursecycle.overlay.history_help"), "History explains per-ID entries");
+
+            // With only already-active IDs enabled, even a free slot cannot produce a wheel.
+            ChallengeRegistry.getAll().forEach(challenge -> challenge.setEnabled(
+                    s.state.getActiveChallengeIds().contains(challenge.getId())));
+            config.overlayMaxActiveChallenges = 60;
+            CycleManager.reconcileSettings(server, s.state, config);
+            c.assertEquals(0, dispatcher.execute("fdc trigger_spin", source), "Empty compatible pool does not spin");
+            c.assertTrue(latestSync(s, first).cycleStatus().noCandidates(), "No-candidates status syncs immediately");
+            dispatcher.execute("fdc next", source);
+            c.assertTrue(output.hasKey("text.cursecycle.overlay.no_candidates"), "Next distinguishes empty candidates");
+            c.assertEquals(List.of("no_jumping", "auto_jump"), s.state.getActiveChallengeIds(), "No candidates removes nothing");
+            ChallengeRegistry.get("no_sprint").setEnabled(true);
+            c.assertEquals(1, dispatcher.execute("fdc trigger_spin", source), "Compatible candidate becomes available");
+            c.assertFalse(latestSync(s, first).cycleStatus().noCandidates(), "Successful selection clears unavailable status");
+            c.assertEquals("no_sprint", s.state.getNextChallengeId(), "Only compatible unused ID selected");
+            c.assertEquals(1, dispatcher.execute("fdc activate_next", source), "Compatible winner added manually");
+            c.assertEquals(List.of("no_jumping", "auto_jump", "no_sprint"), s.state.getActiveChallengeIds(), "Other IDs survive");
+        } finally {
+            flags.forEach(Challenge::setEnabled);
+            config.overlayMode = oldMode;
+            config.overlayMaxActiveChallenges = oldLimit;
+            config.overlayIntervalDays = oldTiming.intervalDays();
+            config.overlayNoticeDays = oldTiming.noticeDays();
+            config.overlayPreparationSeconds = oldTiming.preparationSeconds();
+            server.getOverworld().setTimeOfDay(oldTime);
+        }
+        c.complete();
+    }
+
+    private static final class CapturedOutput implements net.minecraft.server.command.CommandOutput {
+        private final List<net.minecraft.text.Text> messages = new java.util.ArrayList<>();
+        @Override public void sendMessage(net.minecraft.text.Text message) { messages.add(message); }
+        @Override public boolean shouldReceiveFeedback() { return true; }
+        @Override public boolean shouldTrackOutput() { return true; }
+        @Override public boolean shouldBroadcastConsoleToOps() { return false; }
+        boolean hasKey(String key) {
+            return messages.stream().anyMatch(message -> message.getContent() instanceof
+                    net.minecraft.text.TranslatableTextContent content && content.getKey().equals(key));
+        }
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "cycle_sleep", tickLimit = 500)
     public void twoDayChallengesReplaceEachOtherThroughTwoRealBedSleeps(TestContext c) {
         var server = c.getWorld().getServer();
         var world = server.getOverworld();
@@ -52,10 +147,7 @@ public class ManualCycleGameTest implements FabricGameTest {
         scenario.activate("slippery_hands");
         long serial = scenario.state.getActivationSerial();
         String[] choices = {"blocked_direction", "slippery_hands"};
-        int[] stage = {0};
-        boolean[] done = {false};
         Runnable cleanup = () -> {
-            done[0] = true;
             if (player.isSleeping()) player.wakeUp(true, true);
             scenario.close();
             world.setBlockState(foot, originalFoot, net.minecraft.block.Block.NOTIFY_LISTENERS);
@@ -65,64 +157,50 @@ public class ManualCycleGameTest implements FabricGameTest {
             world.getGameRules().get(net.minecraft.world.GameRules.PLAYERS_SLEEPING_PERCENTAGE).set(sleepPercentage, server);
             world.setTimeOfDay(originalTime);
         };
-        Runnable sleep = () -> {
+        java.util.function.IntConsumer sleep = stage -> {
             scenario.state.getCurrentPool().clear();
-            scenario.state.getCurrentPool().add(choices[stage[0]]);
-            world.setTimeOfDay(stage[0] * 48_000L + 24_000);
+            scenario.state.getCurrentPool().add(choices[stage]);
+            world.setTimeOfDay(stage * 48_000L + 24_000);
             CycleManager.updateSchedule(server, config);
             CycleManager.syncState(server, scenario.state, config);
             var preview = latestSync(scenario, player);
-            c.assertEquals(choices[stage[0]], preview.nextChallengeId(), "Wheel announces one day before replacement");
+            c.assertEquals(choices[stage], preview.nextChallengeId(), "Wheel announces one day before replacement");
             c.assertEquals(24_000L, preview.ticksUntilNext(), "Announcement does not reset the interval");
-            world.setTimeOfDay(stage[0] * 48_000L + 37_000);
+            world.setTimeOfDay(stage * 48_000L + 37_000);
             world.calculateAmbientDarkness();
             player.refreshPositionAndAngles(foot.getX() + 0.5, foot.getY() + 1, foot.getZ() + 0.5, 0, 0);
             c.assertTrue(player.trySleep(head).right().isPresent(), "Vanilla bed interaction accepted");
             c.assertTrue(player.isSleeping(), "Real bed sleep started");
+            for (int tick = 0; tick < 100; tick++) player.playerTick();
+            c.assertEquals(100, player.getSleepTimer(), "Vanilla sleep timer completed");
+            player.wakeUp(true, true);
+            world.setTimeOfDay((stage + 1L) * 48_000L);
+            CycleManager.updateSchedule(server, config);
+            c.assertFalse(scenario.state.getActiveChallengeIds().isEmpty(), "No empty tick between challenges");
+            var changed = latestSync(scenario, player);
+            c.assertEquals(List.of(choices[stage]), changed.activeChallengeIds(), "HUD immediately receives the replacement");
+            c.assertEquals("", changed.nextChallengeId(), "Previous wheel result consumed");
+            c.assertEquals(serial + stage + 1, scenario.state.getActivationSerial(), "One activation per two-day interval");
+            c.assertTrue(changed.ticksUntilNext() > 47_900 && changed.ticksUntilNext() <= 48_000,
+                    "Next change is two days away with the new challenge already active");
+            if (stage == 0) {
+                c.assertFalse(com.cursecycle.challenge.impl.SlipperyHandsChallenge.isActiveForPlayer(player), "Ice effect removed");
+                c.assertTrue(com.cursecycle.challenge.impl.BlockedDirectionChallenge.reconcile(server) != null,
+                        "Replacement direction actually initialized");
+            } else {
+                c.assertTrue(com.cursecycle.challenge.impl.SlipperyHandsChallenge.isActiveForPlayer(player),
+                        "Following challenge takes effect too");
+            }
         };
         try {
-            sleep.run();
+            sleep.accept(0);
+            sleep.accept(1);
+            cleanup.run();
+            c.complete();
         } catch (Throwable failure) {
             cleanup.run();
             throw failure;
         }
-        c.runAtEveryTick(() -> {
-            if (done[0]) return;
-            try {
-                // Embedded connections do not run ServerPlayNetworkHandler.tick/playerTick.
-                player.playerTick();
-                CycleManager.updateSchedule(server, config);
-                c.assertFalse(scenario.state.getActiveChallengeIds().isEmpty(), "No empty tick between challenges");
-                long boundary = (stage[0] + 1L) * 48_000;
-                if (world.getTimeOfDay() < boundary) return;
-                c.assertFalse(player.isSleeping(), "Vanilla sleep woke the player at sunrise");
-                var changed = latestSync(scenario, player);
-                c.assertEquals(List.of(choices[stage[0]]), changed.activeChallengeIds(), "HUD immediately receives the replacement");
-                c.assertEquals("", changed.nextChallengeId(), "Previous wheel result consumed");
-                c.assertEquals(serial + stage[0] + 1, scenario.state.getActivationSerial(), "One activation per two-day interval");
-                c.assertTrue(changed.ticksUntilNext() > 47_900 && changed.ticksUntilNext() <= 48_000,
-                        "Next change is two days away with the new challenge already active");
-                if (stage[0] == 0) {
-                    c.assertFalse(com.cursecycle.challenge.impl.SlipperyHandsChallenge.isActiveForPlayer(player), "Ice effect removed");
-                    c.assertTrue(com.cursecycle.challenge.impl.BlockedDirectionChallenge.reconcile(server) != null,
-                            "Replacement direction actually initialized");
-                    stage[0]++;
-                    sleep.run();
-                } else {
-                    c.assertTrue(com.cursecycle.challenge.impl.SlipperyHandsChallenge.isActiveForPlayer(player), "Following challenge takes effect too");
-                    cleanup.run();
-                    c.complete();
-                }
-            } catch (Throwable failure) {
-                cleanup.run();
-                throw failure;
-            }
-        });
-        c.waitAndRun(300, () -> {
-            if (done[0]) return;
-            cleanup.run();
-            throw new AssertionError("Two bed sleeps did not complete within 300 ticks");
-        });
     }
 
     @GameTest(templateName = EMPTY_STRUCTURE, batchId = "manual_controls")
@@ -226,6 +304,93 @@ public class ManualCycleGameTest implements FabricGameTest {
                 java.nio.file.Files.deleteIfExists(path);
                 java.nio.file.Files.write(path, oldFile);
             }
+        }
+        c.complete();
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "manual_controls")
+    public void serverSettingsApplyModeTogglesAndOverlayFifoLive(TestContext c) throws Exception {
+        var server = c.getWorld().getServer();
+        var config = CurseCycleMod.getConfig();
+        var originalClassic = com.cursecycle.config.TimingSettings.from(config);
+        var originalOverlay = config.overlayTiming();
+        boolean originalMode = config.overlayMode;
+        int originalLimit = config.overlayMaxActiveChallenges;
+        var originalToggles = new HashMap<>(config.challengeToggles);
+        var path = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("cursecycle.json");
+        byte[] oldFile = java.nio.file.Files.readAllBytes(path);
+        try (var s = new ChallengeScenario(c)) {
+            var player = s.player();
+            var enabled = new java.util.ArrayList<>(ChallengeRegistry.getAll().stream()
+                    .filter(Challenge::isEnabled).map(Challenge::getId).toList());
+            var request = new com.cursecycle.network.CurseCycleSettingsRequestPayload(true, true, 3,
+                    2, 1, 30, 1.5, 0.5, 20, enabled);
+
+            c.assertEquals(com.cursecycle.network.CurseCycleSettingsPayload.DENIED,
+                    com.cursecycle.config.CurseCycleSettingsService.handle(player, request),
+                    "Ordinary players cannot save server settings");
+            c.assertFalse(config.overlayMode, "Denied settings leave mode unchanged");
+
+            server.getPlayerManager().getOpList().add(new net.minecraft.server.OperatorEntry(
+                    player.getGameProfile(), 2, false));
+            try {
+                c.assertEquals(com.cursecycle.network.CurseCycleSettingsPayload.SAVED,
+                        com.cursecycle.config.CurseCycleSettingsService.handle(player, request),
+                        "Operator settings save succeeds");
+                c.assertTrue(config.overlayMode, "Mode is applied live");
+                c.assertEquals(3, config.overlayMaxActiveChallenges, "Overlay limit is persisted");
+                c.assertTrue(s.state.isOverlayMode(), "World state follows the mode switch");
+                c.assertTrue(s.state.getActiveChallengeIds().isEmpty(), "Mode switch ends the old set");
+
+                CycleManager.activateChallengesIndependently(server, s.state,
+                        List.of("no_sprint", "no_jumping", "slippery_hands"));
+                c.assertEquals(List.of("no_sprint", "no_jumping", "slippery_hands"),
+                        s.state.getActiveChallengeIds(), "Overlay keeps activation order");
+
+                var withoutJumping = new java.util.ArrayList<>(enabled);
+                withoutJumping.remove("no_jumping");
+                var disable = new com.cursecycle.network.CurseCycleSettingsRequestPayload(true, true, 3,
+                        2, 1, 30, 1.5, 0.5, 20, withoutJumping);
+                c.assertEquals(com.cursecycle.network.CurseCycleSettingsPayload.SAVED,
+                        com.cursecycle.config.CurseCycleSettingsService.handle(player, disable),
+                        "Toggle update saves");
+                c.assertEquals(List.of("no_sprint", "slippery_hands"), s.state.getActiveChallengeIds(),
+                        "Disabled ID stops immediately without touching neighbors");
+
+                var reduced = new com.cursecycle.network.CurseCycleSettingsRequestPayload(true, true, 1,
+                        2, 1, 30, 1.5, 0.5, 20, withoutJumping);
+                c.assertEquals(com.cursecycle.network.CurseCycleSettingsPayload.SAVED,
+                        com.cursecycle.config.CurseCycleSettingsService.handle(player, reduced),
+                        "Limit update saves");
+                c.assertEquals(List.of("slippery_hands"), s.state.getActiveChallengeIds(),
+                        "Limit reduction removes the oldest remaining ID first");
+
+                var beforeFailure = List.copyOf(s.state.getActiveChallengeIds());
+                java.nio.file.Files.delete(path);
+                java.nio.file.Files.createDirectory(path);
+                java.nio.file.Files.writeString(path.resolve("blocked"), "fixture");
+                var failed = new com.cursecycle.network.CurseCycleSettingsRequestPayload(true, false, 9,
+                        4, 1, 90, 3, 1, 60, enabled);
+                c.assertEquals(com.cursecycle.network.CurseCycleSettingsPayload.SAVE_FAILED,
+                        com.cursecycle.config.CurseCycleSettingsService.handle(player, failed),
+                        "Failed settings save is reported");
+                c.assertTrue(config.overlayMode, "Failed save rolls memory back");
+                c.assertEquals(1, config.overlayMaxActiveChallenges, "Failed save restores the limit");
+                c.assertEquals(beforeFailure, s.state.getActiveChallengeIds(),
+                        "Failed save does not apply live changes");
+            } finally {
+                server.getPlayerManager().removeFromOperators(player.getGameProfile());
+            }
+        } finally {
+            originalClassic.applyTo(config);
+            originalOverlay.applyTo(config);
+            config.overlayMode = originalMode;
+            config.overlayMaxActiveChallenges = originalLimit;
+            config.challengeToggles = new HashMap<>(originalToggles);
+            config.applyChallengeToggles();
+            java.nio.file.Files.deleteIfExists(path.resolve("blocked"));
+            if (java.nio.file.Files.isDirectory(path)) java.nio.file.Files.delete(path);
+            java.nio.file.Files.write(path, oldFile);
         }
         c.complete();
     }

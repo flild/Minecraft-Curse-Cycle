@@ -45,8 +45,13 @@ public final class DamageHooks {
         receipt.awaitingAttackDamage = false;
         return true;
     }
-    /** Nested damage of a recorded target must not confirm its caller's result. */
-    public static boolean isPending(LivingEntity target) {
+    /** Repeated damage from the same source belongs to the current invocation. */
+    public static boolean isPending(LivingEntity target, DamageSource source) {
+        var receipt = pending.get().peek();
+        return receipt != null && receipt.target == target && receipt.source == source;
+    }
+    /** A different source on a recorded target owns a separate nested result. */
+    public static boolean hasPending(LivingEntity target) {
         var receipt = pending.get().peek();
         return receipt != null && receipt.target == target;
     }

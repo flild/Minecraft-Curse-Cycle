@@ -54,11 +54,11 @@ public final class BlockedDirectionChallenge extends Challenge {
         }
         var saved = data.getCompound(ID);
         var direction = Direction.fromId(saved.getString("direction"));
-        if (direction != null && saved.getLong("activationSerial") == state.getActivationSerial()) return direction;
+        if (direction != null && saved.getLong("activationSerial") == state.getChallengeGeneration(ID)) return direction;
 
         direction = Direction.values()[randomIndex.applyAsInt(Direction.values().length)];
         var choice = new NbtCompound();
-        choice.putLong("activationSerial", state.getActivationSerial());
+        choice.putLong("activationSerial", state.getChallengeGeneration(ID));
         choice.putString("direction", direction.id());
         data.put(ID, choice);
         state.markDirty();

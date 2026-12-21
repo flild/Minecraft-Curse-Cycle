@@ -28,13 +28,19 @@ public class WheelScreen extends Screen {
     private final Challenge winner;
     private final WheelAnimation animation;
     private final long wheel;
+    private final boolean overlayMode;
     private int ticks;
     private int lastClickTick = -20;
     private boolean finished;
 
     public WheelScreen(List<String> candidates, String winnerId) {
+        this(candidates, winnerId, false);
+    }
+
+    public WheelScreen(List<String> candidates, String winnerId, boolean overlayMode) {
         super(Text.translatable("text.cursecycle.wheel.title"));
         this.winnerId = winnerId;
+        this.overlayMode = overlayMode;
         winner = ChallengeRegistry.get(ChallengeUtils.getBaseChallengeId(winnerId));
         for (String id : candidates) {
             Challenge challenge = ChallengeRegistry.get(ChallengeUtils.getBaseChallengeId(id));
@@ -73,10 +79,14 @@ public class WheelScreen extends Screen {
     }
 
     public static void announceResult(String winnerId) {
+        announceResult(winnerId, false);
+    }
+
+    public static void announceResult(String winnerId, boolean overlayMode) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null) return;
         client.inGameHud.getChatHud().addMessage(Text.literal("[Curse-Cycle] ")
-                .append(Text.translatable("text.cursecycle.wheel.result",
+                .append(Text.translatable(overlayMode ? "text.cursecycle.overlay.wheel_result" : "text.cursecycle.wheel.result",
                         ChallengeUtils.getFormattedDisplayName(winnerId)))
                 .formatted(Formatting.GREEN));
     }
@@ -85,7 +95,7 @@ public class WheelScreen extends Screen {
         if (finished) return;
         finished = true;
         ClientDataHolder.finishWheel(wheel);
-        announceResult(winnerId);
+        announceResult(winnerId, overlayMode);
     }
 
     @Override public void removed() {
@@ -105,7 +115,8 @@ public class WheelScreen extends Screen {
     }
 
     @Override public Text getNarratedTitle() {
-        return finished ? Text.translatable("text.cursecycle.wheel.result", CurseStyle.name(winnerId)) : title;
+        return finished ? Text.translatable(overlayMode ? "text.cursecycle.overlay.wheel_result"
+                : "text.cursecycle.wheel.result", CurseStyle.name(winnerId)) : title;
     }
 
     @Override public void render(DrawContext context, int mouseX, int mouseY, float delta) {
@@ -117,7 +128,8 @@ public class WheelScreen extends Screen {
         context.getMatrices().translate(-220, -184, 0);
 
         centered(context, Text.literal("CURSE-CYCLE"), 220, 9, CurseStyle.BRONZE);
-        centered(context, Text.translatable("text.cursecycle.wheel.heading"), 220, 23, CurseStyle.MUTED);
+        centered(context, Text.translatable(overlayMode ? "text.cursecycle.overlay.wheel_heading"
+                : "text.cursecycle.wheel.heading"), 220, 23, CurseStyle.MUTED);
         double angle = animation.angle(finished ? WheelAnimation.DURATION : Math.max(0, ticks - 1 + delta));
         int selected = animation.selected(angle);
         drawWheel(context, angle, selected, delta);
@@ -193,7 +205,8 @@ public class WheelScreen extends Screen {
         int color = CurseStyle.color(shown);
         context.fill(152, 264, 288, 265, CurseStyle.EDGE);
         CurseStyle.diamond(context, 220, 264, 3, finished ? color : CurseStyle.BRONZE);
-        centered(context, Text.translatable(finished ? "text.cursecycle.wheel.selected" : "text.cursecycle.wheel.selecting"),
+        String selectedKey = overlayMode ? "text.cursecycle.overlay.wheel_selected" : "text.cursecycle.wheel.selected";
+        centered(context, Text.translatable(finished ? selectedKey : "text.cursecycle.wheel.selecting"),
                 220, 274, CurseStyle.MUTED);
         String name = shown != null ? shown.getName() : winnerId;
         int y = 290;

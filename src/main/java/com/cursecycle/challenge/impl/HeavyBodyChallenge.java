@@ -102,13 +102,13 @@ public final class HeavyBodyChallenge extends Challenge {
         Session(ServerPlayerEntity player) {
             this.player = player;
             world = player.getWorld();
-            activation = CurseCycleState.getServerState(player.getServer()).getActivationSerial();
+            activation = CurseCycleState.getServerState(player.getServer()).getChallengeGeneration(ID);
             position = player.getPos();
             lastTick = player.getServer().getTicks();
         }
         boolean matches(ServerPlayerEntity current) {
             return current == player && current.getWorld() == world
-                    && activation == CurseCycleState.getServerState(current.getServer()).getActivationSerial();
+                    && activation == CurseCycleState.getServerState(current.getServer()).getChallengeGeneration(ID);
         }
     }
 
@@ -124,7 +124,7 @@ public final class HeavyBodyChallenge extends Challenge {
     }
 
     public static void receive(ServerPlayerEntity player, HeavyBodyPayload payload) {
-        if (!active(player) || payload.activation() != CurseCycleState.getServerState(player.getServer()).getActivationSerial()) return;
+        if (!active(player) || payload.activation() != CurseCycleState.getServerState(player.getServer()).getChallengeGeneration(ID)) return;
         session(player).input = payload.moving() && onFoot(player)
                 && player.currentScreenHandler == player.playerScreenHandler;
     }
@@ -140,7 +140,7 @@ public final class HeavyBodyChallenge extends Challenge {
         var s = sessions == null ? null : sessions.get(player.getUuid());
         if (s != null && s.matches(player)) send(s);
         else ServerPlayNetworking.send(player, new HeavyBodyStatePayload(
-                CurseCycleState.getServerState(player.getServer()).getActivationSerial(), MAX_STAMINA, 0));
+                CurseCycleState.getServerState(player.getServer()).getChallengeGeneration(ID), MAX_STAMINA, 0));
     }
 
     /** Runs once per server tick, including when disabled, to release stale sessions. */

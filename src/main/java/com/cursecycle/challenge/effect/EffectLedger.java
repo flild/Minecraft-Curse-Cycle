@@ -48,7 +48,7 @@ public final class EffectLedger {
         Entry entry = new Entry(null);
         entry.vanillaTimed = true;
         entry.owned.put(owner, new Contribution(
-                CurseCycleState.getServerState(player.getServer()).getActivationSerial(), copy(effect)));
+                CurseCycleState.getServerState(player.getServer()).getChallengeGeneration(owner), copy(effect)));
         entries.put(type, entry);
     }
 
@@ -59,7 +59,7 @@ public final class EffectLedger {
         if (!ChallengeActivity.active(player, owner)) { remove(owner); return; }
         Entry entry = entries.computeIfAbsent(type, key -> new Entry(copy(player.getStatusEffect(type))));
         Contribution current = entry.owned.get(owner);
-        long activation = CurseCycleState.getServerState(player.getServer()).getActivationSerial();
+        long activation = CurseCycleState.getServerState(player.getServer()).getChallengeGeneration(owner);
         if (current == null || current.activation != activation || current.effect.getDuration() <= threshold) {
             entry.owned.put(owner, new Contribution(activation, new StatusEffectInstance(type, duration, amplifier)));
             publish(type, entry);
@@ -110,12 +110,12 @@ public final class EffectLedger {
     }
 
     public void reconcile() {
-        long activation = CurseCycleState.getServerState(player.getServer()).getActivationSerial();
         for (var it = entries.entrySet().iterator(); it.hasNext();) {
             var pair = it.next();
             StatusEffectInstance visible = player.getStatusEffect(pair.getKey());
             boolean changed = pair.getValue().owned.entrySet().removeIf(own ->
-                    own.getValue().activation != activation || !ChallengeActivity.active(player, own.getKey())
+                    own.getValue().activation != CurseCycleState.getServerState(player.getServer())
+                            .getChallengeGeneration(own.getKey()) || !ChallengeActivity.active(player, own.getKey())
                             || (pair.getValue().vanillaTimed && visible == null)
                             || (!own.getValue().effect.isInfinite() && own.getValue().effect.getDuration() <= 0));
             int ownedAmplifier = pair.getValue().owned.values().stream()

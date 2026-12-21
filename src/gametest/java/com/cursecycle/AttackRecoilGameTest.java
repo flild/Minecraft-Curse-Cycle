@@ -75,7 +75,9 @@ public class AttackRecoilGameTest implements FabricGameTest {
                     NESTED.put(target.getUuid(), new NestedHit(sameSource, cancel));
                     try { attacker.attack(target); } finally { NESTED.remove(target.getUuid()); }
                     context.assertEquals(before - (cancel ? 1 : 4), target.getHealth(), "Only accepted invocations reduce HP");
-                    vector(context, attacker.getVelocity(), cancel ? Vec3d.ZERO : new Vec3d(0, 0, -0.6),
+                    boolean acceptedSameSourceNestedHit = sameSource && cancel;
+                    vector(context, attacker.getVelocity(), cancel && !acceptedSameSourceNestedHit
+                                    ? Vec3d.ZERO : new Vec3d(0, 0, -0.6),
                             "Nested damage must not confirm primary; player=" + playerTarget + ", sameSource=" + sameSource + ", cancelled=" + cancel);
                 }
             }

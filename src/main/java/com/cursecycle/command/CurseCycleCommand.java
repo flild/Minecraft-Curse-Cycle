@@ -60,6 +60,11 @@ public class CurseCycleCommand {
     private static int showActive(ServerCommandSource source) {
         CurseCycleState state = CurseCycleState.getServerState(source.getServer());
         List<String> activeIds = state.getActiveChallengeIds();
+        if (state.isOverlayMode()) {
+            source.sendFeedback(() -> Text.translatable("text.cursecycle.overlay.status", activeIds.size(),
+                    state.getOverlayLimitForSelection()).formatted(Formatting.GOLD), false);
+            source.sendFeedback(() -> Text.translatable("text.cursecycle.overlay.active_help").formatted(Formatting.GRAY), false);
+        }
 
         if (activeIds.isEmpty()) {
             source.sendFeedback(() -> Text.literal("[Curse-Cycle] Нет активных испытаний.").formatted(Formatting.GRAY), false);
@@ -78,8 +83,12 @@ public class CurseCycleCommand {
     private static int showNext(ServerCommandSource source) {
         CurseCycleState state = CurseCycleState.getServerState(source.getServer());
         String nextId = state.getNextChallengeId();
+        if (state.isOverlayMode())
+            source.sendFeedback(() -> Text.translatable("text.cursecycle.overlay.selection_help").formatted(Formatting.GRAY), false);
 
-        if (nextId == null || nextId.isEmpty()) {
+        if (state.isOverlayMode() && state.hasNoOverlayCandidates()) {
+            source.sendFeedback(() -> Text.translatable("text.cursecycle.overlay.no_candidates").formatted(Formatting.GRAY), false);
+        } else if (nextId == null || nextId.isEmpty()) {
             source.sendFeedback(() -> Text.literal("[Curse-Cycle] Следующее испытание еще не выбрано.").formatted(Formatting.GRAY), false);
         } else {
             String displayName = ChallengeUtils.getFormattedDisplayName(nextId);
@@ -94,6 +103,7 @@ public class CurseCycleCommand {
                 source.getServer().getOverworld().getTimeOfDay());
 
         if (result == null) {
+            CycleManager.syncState(source.getServer(), state, CurseCycleMod.getConfig());
             source.sendError(Text.literal("[Curse-Cycle] Ошибка: нет доступных испытаний для запуска колеса!"));
             return 0;
         }
@@ -110,6 +120,7 @@ public class CurseCycleCommand {
 
     private static int activateNext(ServerCommandSource source) {
         CurseCycleState state = CurseCycleState.getServerState(source.getServer());
+        List<String> previous = List.copyOf(state.getActiveChallengeIds());
         String nextId = state.getNextChallengeId();
         if (nextId == null || nextId.isEmpty()) {
             source.sendError(Text.literal("[Curse-Cycle] Следующее испытание не выбрано. Сначала: /fdc trigger_spin"));
@@ -119,19 +130,36 @@ public class CurseCycleCommand {
             source.sendError(Text.literal("[Curse-Cycle] Выбранное испытание недоступно. Запустите /fdc trigger_spin заново."));
             return 0;
         }
+        if (state.isOverlayMode()) sendOverlayActivationFeedback(source, state, previous);
         return 1;
     }
 
     private static int activateChallenge(ServerCommandSource source, String id) {
         CurseCycleState state = CurseCycleState.getServerState(source.getServer());
+        List<String> previous = List.copyOf(state.getActiveChallengeIds());
         if (!CycleManager.activateManually(source.getServer(), state, id)) {
-            source.sendError(Text.literal("[Curse-Cycle] Неизвестное или отключённое испытание: " + id));
+            source.sendError(Text.literal(state.isOverlayMode()
+                    ? "[Curse-Cycle] Нет новых включённых ID для добавления (неизвестный, отключённый или уже активный): " + id
+                    : "[Curse-Cycle] Неизвестное или отключённое испытание: " + id));
             return 0;
+        }
+        if (state.isOverlayMode()) {
+            sendOverlayActivationFeedback(source, state, previous);
+            return 1;
         }
         source.sendFeedback(() -> Text.literal("[Curse-Cycle] Испытание активировано: "
                 + ChallengeUtils.getFormattedDisplayName(id) + ". Отсчёт начат заново.")
                 .formatted(Formatting.GREEN), true);
         return 1;
+    }
+
+    private static void sendOverlayActivationFeedback(ServerCommandSource source, CurseCycleState state,
+                                                       List<String> previous) {
+        String added = String.join(", ", state.getActiveChallengeIds().stream()
+                .filter(id -> !previous.contains(id)).map(id -> ChallengeUtils.getFormattedDisplayName(id) + " (" + id + ")").toList());
+        source.sendFeedback(() -> Text.translatable("text.cursecycle.overlay.manual_added", added,
+                state.getActiveChallengeIds().size(), state.getOverlayLimitForSelection())
+                .formatted(Formatting.GREEN), true);
     }
 
     private static int listChallenges(ServerCommandSource source) {
@@ -147,6 +175,8 @@ public class CurseCycleCommand {
     private static int showHistory(ServerCommandSource source) {
         CurseCycleState state = CurseCycleState.getServerState(source.getServer());
         List<CurseCycleState.HistoryEntry> history = state.getHistory();
+        if (state.isOverlayMode())
+            source.sendFeedback(() -> Text.translatable("text.cursecycle.overlay.history_help").formatted(Formatting.GRAY), false);
 
         if (history.isEmpty()) {
             source.sendFeedback(() -> Text.literal("[Curse-Cycle] История выпадавших испытаний пуста.").formatted(Formatting.GRAY), false);
@@ -178,14 +208,7 @@ public class CurseCycleCommand {
     private static int resetState(ServerCommandSource source) {
         CurseCycleState state = CurseCycleState.getServerState(source.getServer());
 
-        for (ServerPlayerEntity player : source.getServer().getPlayerManager().getPlayerList()) {
-            var ids = new java.util.LinkedHashSet<>(state.getActiveChallengeIds());
-            ids.addAll(state.findPersonalActiveChallengeIds(player.getUuid()));
-            for (String id : ids) {
-                Challenge challenge = ChallengeRegistry.get(id);
-                if (challenge != null) challenge.onStop(source.getServer(), player);
-            }
-        }
+        CycleManager.stopAllChallenges(source.getServer(), state);
         state.reset();
         source.getServer().getOverworld().setTimeOfDay(0);
         CycleManager.updateSchedule(source.getServer(), CurseCycleMod.getConfig());

@@ -92,7 +92,7 @@ public final class FragileFloorChallenge extends Challenge {
     @Override public void onTick(MinecraftServer server, ServerPlayerEntity player) {
         if (player.isRemoved() || !ChallengeActivity.active(player, ID)) { onStop(server, player); return; }
         var players = standing.computeIfAbsent(server, ignored -> new HashMap<>());
-        long activation = CurseCycleState.getServerState(server).getActivationSerial();
+        long activation = CurseCycleState.getServerState(server).getChallengeGeneration(ID);
         var world = player.getServerWorld();
         var mode = player.interactionManager.getGameMode();
         var clock = players.get(player.getUuid());
@@ -175,6 +175,7 @@ public final class FragileFloorChallenge extends Challenge {
             if (players.isEmpty()) standing.remove(server);
         }
     }
+    @Override public void onStopWorld(MinecraftServer server) { onStop(server, null); }
     @Override public void onPlayerLeave(MinecraftServer server, ServerPlayerEntity player) { onStop(server, player); }
     @Override public void onPlayerRespawn(MinecraftServer server, ServerPlayerEntity oldPlayer,
                                          ServerPlayerEntity newPlayer, boolean alive) { onStop(server, oldPlayer); }

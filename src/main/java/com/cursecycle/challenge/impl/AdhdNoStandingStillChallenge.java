@@ -43,8 +43,7 @@ public class AdhdNoStandingStillChallenge extends Challenge {
 
     private Session session(MinecraftServer server) {
         CurseCycleState state = CurseCycleState.getServerState(server);
-        var history = state.getHistory();
-        var activation = history.isEmpty() ? null : history.getLast();
+        long activation = state.getChallengeGeneration(ID);
         Session session = sessions.get(server);
         // onStop is per online player, and is never called when the server is empty.
         // The shared activation marker also invalidates counters belonging to offline players.
@@ -113,10 +112,10 @@ public class AdhdNoStandingStillChallenge extends Challenge {
 
     private static final class Session {
         final CurseCycleState source;
-        final CurseCycleState.HistoryEntry activation;
+        final long activation;
         final Map<UUID, StandingTracker> players = new HashMap<>();
 
-        Session(CurseCycleState source, CurseCycleState.HistoryEntry activation) {
+        Session(CurseCycleState source, long activation) {
             this.source = source;
             this.activation = activation;
         }

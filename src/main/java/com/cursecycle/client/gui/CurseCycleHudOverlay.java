@@ -26,8 +26,11 @@ public final class CurseCycleHudOverlay {
         int width = Math.min(202, (int) ((context.getScaledWindowWidth() - 12) / scale));
         if (width < 80) return;
         int textWidth = width - 38;
+        boolean overlay = ClientDataHolder.isOverlayMode();
+        boolean unavailable = ClientDataHolder.hasNoCandidates();
+        int rowBudget = (int) ((context.getScaledWindowHeight() - 12) / scale) - 106;
         List<HudEntry> entries = new ArrayList<>();
-        int height = 25;
+        int height = overlay ? 42 : 25;
         for (String id : activeIds) {
             Challenge challenge = ChallengeRegistry.get(id);
             String name = challenge == null ? id : challenge.getName();
@@ -37,12 +40,19 @@ public final class CurseCycleHudOverlay {
             int nameHeight = renderer.wrapLines(Text.literal(name), Math.max(24, textWidth - difficultyWidth)).size() * 11;
             int descHeight = Math.min(2, renderer.wrapLines(Text.literal(desc), textWidth - 6).size()) * 11;
             int rowHeight = Math.max(20, nameHeight + descHeight + (feedback.isEmpty() ? 0 : 11)) + 5;
+            if (overlay) {
+                rowHeight = feedback.isEmpty() ? 20 : 31;
+                if (height - 42 + rowHeight > rowBudget) break;
+            }
             entries.add(new HudEntry(id, challenge, name, desc, feedback, rowHeight));
             height += rowHeight;
         }
-        if (entries.isEmpty()) height += 17;
+        int omitted = activeIds.size() - entries.size();
+        if (activeIds.isEmpty()) height += 17;
+        if (omitted > 0) height += 13;
         boolean next = nextId != null && !nextId.isEmpty();
         if (next) height += 23;
+        if (unavailable) height += 25;
         int hudX = Math.clamp(config.hudPositionX, 0,
                 Math.max(0, context.getScaledWindowWidth() - (int) Math.ceil(width * scale) - 6));
         int hudY = Math.clamp(config.hudPositionY, 0,
@@ -61,7 +71,7 @@ public final class CurseCycleHudOverlay {
             try {
                 boolean preparation = ClientDataHolder.isPreparingInitialChallenge();
                 String countdownKey = preparation ? (ClientDataHolder.isWaitingForFirstActivation() ? "text.cursecycle.hud.first_activation"
-                        : "text.cursecycle.hud.first_wheel") : "text.cursecycle.hud.countdown";
+                        : "text.cursecycle.hud.first_wheel") : overlay ? "text.cursecycle.overlay.countdown" : "text.cursecycle.hud.countdown";
                 context.drawTextWithShadow(renderer, Text.translatable(countdownKey),
                         x + 7, y + 7, CurseStyle.BRONZE);
                 long days = ChallengeCountdown.daysRemaining(ticksUntilNext);
@@ -72,7 +82,12 @@ public final class CurseCycleHudOverlay {
                         days <= 1 ? CurseStyle.PURPLE : CurseStyle.TEXT);
                 context.fill(x + 7, y + 20, x + width - 7, y + 21, CurseStyle.EDGE);
                 int currentY = y + 26;
-                if (entries.isEmpty()) {
+                if (overlay) {
+                    context.drawTextWithShadow(renderer, Text.translatable("text.cursecycle.overlay.status",
+                            ClientDataHolder.getGlobalActiveCount(), ClientDataHolder.getOverlayLimit()), x + 7, currentY, CurseStyle.BRONZE);
+                    currentY += 17;
+                }
+                if (activeIds.isEmpty()) {
                     context.drawTextWithShadow(renderer, Text.translatable("text.cursecycle.no_active"),
                             x + 7, currentY, CurseStyle.MUTED);
                     currentY += 17;
@@ -81,6 +96,15 @@ public final class CurseCycleHudOverlay {
                     int color = CurseStyle.color(entry.challenge);
                     context.fill(x + 6, currentY, x + 8, currentY + 17, color);
                     CurseStyle.icon(context, entry.id, x + 10, currentY);
+                    if (overlay) {
+                        context.drawTextWithShadow(renderer, CurseStyle.trim(renderer, entry.name, textWidth),
+                                x + 30, currentY + 3, color);
+                        if (!entry.feedback.isEmpty())
+                            context.drawTextWithShadow(renderer, CurseStyle.trim(renderer, entry.feedback, textWidth),
+                                    x + 30, currentY + 14, CurseStyle.PURPLE);
+                        currentY += entry.height;
+                        continue;
+                    }
                     String difficulty = entry.challenge == null ? "" : entry.challenge.getDifficulty().getDisplayName();
                     int difficultyWidth = difficulty.isEmpty() ? 0 : renderer.getWidth(difficulty) + 6;
                     context.drawTextWithShadow(renderer, difficulty,
@@ -102,6 +126,15 @@ public final class CurseCycleHudOverlay {
                         lineY += 11;
                     }
                     currentY += entry.height;
+                }
+                if (omitted > 0) {
+                    context.drawTextWithShadow(renderer, Text.translatable("text.cursecycle.overlay.more", omitted),
+                            x + 7, currentY, CurseStyle.MUTED);
+                    currentY += 13;
+                }
+                if (unavailable) {
+                    currentY = CurseStyle.wrapped(context, renderer, Text.translatable("text.cursecycle.overlay.no_candidates"),
+                            x + 7, currentY, width - 14, CurseStyle.PURPLE) + 3;
                 }
                 if (next) {
                     context.fill(x + 7, currentY - 3, x + width - 7, currentY - 2, CurseStyle.EDGE);

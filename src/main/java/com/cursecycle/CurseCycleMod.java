@@ -53,6 +53,8 @@ public class CurseCycleMod implements ModInitializer {
             com.cursecycle.challenge.impl.BuddingChallenge.died(entity);
             com.cursecycle.challenge.impl.BloodTributeChallenge.died(entity, source);
             com.cursecycle.challenge.impl.SimonSaysChallenge.died(entity, source);
+            if (entity instanceof ServerPlayerEntity player)
+                com.cursecycle.challenge.impl.MeteorShowerChallenge.forget(player);
         });
 
         // Register payloads & commands
@@ -178,6 +180,12 @@ public class CurseCycleMod implements ModInitializer {
                 state.getNextChallengeId(),
                 state.getHistory().stream().map(h -> h.challengeId).toList()
             );
+            if (net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(
+                    player, com.cursecycle.network.CurseCycleSettingsPayload.ID)) {
+                net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player,
+                        com.cursecycle.config.CurseCycleSettingsService.snapshot(
+                                player, com.cursecycle.network.CurseCycleSettingsPayload.SNAPSHOT));
+            }
 
             ChallengeEventManager.dispatchToActive(server, player, c -> c.onPlayerJoin(server, player));
         });

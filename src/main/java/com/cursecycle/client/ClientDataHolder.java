@@ -14,6 +14,7 @@ public class ClientDataHolder {
     private static long spinningWheel;
     private static final List<String> historyChallengeIds = new ArrayList<>();
     private static boolean synced = false;
+    private static com.cursecycle.network.CurseCycleSyncPayload.CycleStatus cycleStatus;
     private static Direction blockedDirection;
     private static java.util.Set<String> eatenFood = java.util.Set.of();
     public static void updateFoodHistory(List<String> ids) { eatenFood = java.util.Set.copyOf(ids); }
@@ -33,6 +34,7 @@ public class ClientDataHolder {
         spinningWheel = 0;
         historyChallengeIds.clear();
         synced = false;
+        cycleStatus = null;
         blockedDirection = null;
         eatenFood = java.util.Set.of();
     }
@@ -42,6 +44,15 @@ public class ClientDataHolder {
     }
 
     public static synchronized void updateState(long day, long ticks, List<String> activeIds, String nextId, List<String> history, String directionId) {
+        updateState(day, ticks, activeIds, nextId, history, directionId,
+                new com.cursecycle.network.CurseCycleSyncPayload.CycleStatus(false, activeIds.size(), 0,
+                        activeIds.isEmpty() && history.isEmpty(), false));
+    }
+
+    public static synchronized void updateState(long day, long ticks, List<String> activeIds, String nextId,
+                                                List<String> history, String directionId,
+                                                com.cursecycle.network.CurseCycleSyncPayload.CycleStatus status) {
+        cycleStatus = status;
         currentDay = day;
         ticksUntilNext = ticks;
         activeChallengeIds.clear();
@@ -61,8 +72,12 @@ public class ClientDataHolder {
 
     public static boolean isSynced() { return synced; }
     public static boolean isPreparingInitialChallenge() {
-        return synced && activeChallengeIds.isEmpty() && historyChallengeIds.isEmpty();
+        return synced && cycleStatus.preparing();
     }
+    public static boolean isOverlayMode() { return synced && cycleStatus.overlayMode(); }
+    public static boolean hasNoCandidates() { return isOverlayMode() && cycleStatus.noCandidates(); }
+    public static int getGlobalActiveCount() { return synced ? cycleStatus.activeCount() : 0; }
+    public static int getOverlayLimit() { return synced ? cycleStatus.limit() : 0; }
     public static Direction getBlockedDirection() { return blockedDirection; }
     public static long getCurrentDay() { return currentDay; }
     public static long getTicksUntilNext() { return ticksUntilNext; }

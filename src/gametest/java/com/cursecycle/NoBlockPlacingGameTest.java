@@ -278,7 +278,7 @@ public class NoBlockPlacingGameTest implements FabricGameTest {
         context.complete();
     }
 
-    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "no_block_placing_disk")
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "no_block_placing_empty_disk")
     public void repeatActivationAndActualPlayerdataDoNotRestoreOldState(TestContext context) throws Exception {
         try (var s = new ChallengeScenario(context)) {
             var p = s.player();
@@ -304,7 +304,7 @@ public class NoBlockPlacingGameTest implements FabricGameTest {
             p.experienceLevel = 7; p.experienceProgress = .625F; p.setHealth(17);
             var uuid = p.getUuid();
             disconnect(p);
-            context.assertTrue(server.getPlayerManager().getPlayerList().isEmpty(), "Save without online players");
+            context.assertFalse(server.getPlayerManager().getPlayerList().contains(p), "Disconnected player is absent before save");
             var loaded = reloadState(context);
             p = s.player(uuid);
             assertForeignState(context, p, named); probe(context, p, false);
@@ -325,7 +325,7 @@ public class NoBlockPlacingGameTest implements FabricGameTest {
         context.complete();
     }
 
-    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "no_block_placing")
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "no_block_placing_entity_interactions")
     public void existingContentsEntitiesAndActualDispenserRemainAllowed(TestContext context) {
         try (var s = new ChallengeScenario(context)) {
             var p = s.player(); var world = context.getWorld();

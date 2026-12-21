@@ -168,7 +168,7 @@ public class DamageTeleportGameTest implements FabricGameTest {
             teleportPackets(s, p);
             try { orb.onPlayerCollision(p); } finally { orb.discard(); }
             c.assertEquals(xp + 7, p.totalExperience, "Real orb XP granted");
-            c.assertEquals(18F, p.getHealth(), "Pickup damage accepted");
+            c.assertEquals(16F, p.getHealth(), "Four-point pickup damage accepted");
             moved(c, p, origin);
             c.assertEquals(1, teleportPackets(s, p), "Actual XP source causes one teleport");
             s.activate("bitter_experience");
@@ -177,7 +177,7 @@ public class DamageTeleportGameTest implements FabricGameTest {
             world.spawnEntity(orb);
             p.experiencePickUpDelay = 0;
             try { orb.onPlayerCollision(p); } finally { orb.discard(); }
-            c.assertEquals(18F, p.getHealth(), "Partner still damages after teleport ends");
+            c.assertEquals(16F, p.getHealth(), "Partner still damages after teleport ends");
             at(c, p, origin, "Ending teleport leaves XP consequence unchanged");
             s.activate("test_easy");
             reset(p, world, origin);
@@ -272,7 +272,8 @@ public class DamageTeleportGameTest implements FabricGameTest {
                 try { p.damage(p.getDamageSources().generic(), 2); }
                 finally { NESTED.remove(p.getUuid()); }
                 c.assertEquals(18F, p.getHealth(), "Inner loss1 plus outer i-frame difference1");
-                c.assertEquals(2, teleportPackets(s, p), "Separate accepted nested calls, same source=" + sameSource);
+                c.assertEquals(sameSource ? 1 : 2, teleportPackets(s, p),
+                        "Only a different source creates a separate nested result, same source=" + sameSource);
             }
             reset(p, c.getWorld(), origin);
             p.addStatusEffect(new StatusEffectInstance(StatusEffects.ABSORPTION, 100));

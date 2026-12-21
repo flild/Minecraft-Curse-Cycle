@@ -122,7 +122,7 @@ public final class BlackHoleChallenge extends Challenge {
         final List<Hole> holes = new ArrayList<>();
         final List<Debris> debris = new ArrayList<>();
         Field(MinecraftServer server, CurseCycleState state) {
-            this.state = state; activation = state.getActivationSerial();
+            this.state = state; activation = state.getChallengeGeneration(ID);
             start = server.getTicks(); lastTick = start - 1;
         }
         long age(MinecraftServer server) { return Integer.toUnsignedLong(server.getTicks() - start); }
@@ -175,7 +175,7 @@ public final class BlackHoleChallenge extends Challenge {
     }
     private static boolean valid(MinecraftServer server, Field field, Hole h) {
         return FIELDS.get(server) == field && field.state == CurseCycleState.getServerState(server)
-                && field.activation == field.state.getActivationSerial() && field.holes.contains(h)
+                && field.activation == field.state.getChallengeGeneration(ID) && field.holes.contains(h)
                 && field.sessions.get(h.session.player.getUuid()) == h.session
                 && active(h.session.player) && h.session.player.getServerWorld() == h.world;
     }
@@ -273,7 +273,7 @@ public final class BlackHoleChallenge extends Challenge {
 
     public static void tick(MinecraftServer server) {
         var state = CurseCycleState.getServerState(server); var field = FIELDS.get(server);
-        if (field != null && (field.state != state || field.activation != state.getActivationSerial())) {
+        if (field != null && (field.state != state || field.activation != state.getChallengeGeneration(ID))) {
             clear(server); field = null;
         }
         var players = server.getPlayerManager().getPlayerList();
@@ -308,7 +308,7 @@ public final class BlackHoleChallenge extends Challenge {
         }
         if (now % PULL_PERIOD == 0) affect(server, field, now);
         if (FIELDS.get(server) != field || field.state != CurseCycleState.getServerState(server)
-                || field.activation != field.state.getActivationSerial()) return;
+                || field.activation != field.state.getChallengeGeneration(ID)) return;
         if (!searched) for (var s : List.copyOf(field.sessions.values())) {
             if (active(s.player) && now >= s.next && field.holes.stream().noneMatch(h -> h.session == s)) {
                 changed |= issue(field, s, now);
@@ -333,6 +333,7 @@ public final class BlackHoleChallenge extends Challenge {
         if (field == null) return;
         field.holes.clear(); field.debris.clear(); sync(server, field, 0);
     }
+    @Override public void onStopWorld(MinecraftServer server) { clear(server); }
     @Override public void onStop(MinecraftServer server, ServerPlayerEntity p) { forget(p); }
     @Override public void onPlayerRespawn(MinecraftServer server, ServerPlayerEntity oldPlayer, ServerPlayerEntity newPlayer, boolean alive) {
         forget(oldPlayer);

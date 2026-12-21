@@ -17,7 +17,8 @@ public abstract class AppliedDamageLivingEntityMixin {
         // Borrow a primary-attack receipt once; recursive damage owns a separate result,
         // including mobs and player targets without incoming-damage challenges.
         if (DamageHooks.claimAttackDamage(target, source)) return original.call(source, amount);
-        if (!DamageHooks.isPending(target) && !DamageHooks.needed(target, source))
+        if (DamageHooks.isPending(target, source)
+                || (!DamageHooks.hasPending(target) && !DamageHooks.needed(target, source)))
             return original.call(source, amount);
         var receipt = DamageHooks.begin(target, source);
         boolean completed = false;

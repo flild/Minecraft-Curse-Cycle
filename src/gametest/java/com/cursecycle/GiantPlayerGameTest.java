@@ -174,8 +174,17 @@ public class GiantPlayerGameTest implements FabricGameTest {
     @GameTest(templateName=EMPTY_STRUCTURE, batchId="giant_reload")
     public void deathRespawnDisconnectDimensionAndStateNbt(TestContext c) throws Exception {
         try(var room=new Room(c);var s=new ChallengeScenario(c)) {
-            var p=s.player();position(p,room.base);var uuid=p.getUuid();s.activate(ID);
-            p.setHealth(0);p.playerTick();near(c,1,p.getScale(),"Dead entity releases size");p=s.respawn(p,false);size(c,p,3.6);
+            var p = s.player();
+            position(p, room.base);
+            var uuid = p.getUuid();
+            // Growth at respawn requires loaded space with enough clearance for a giant.
+            p.setSpawnPoint(c.getWorld().getRegistryKey(), room.base, 0, true, false);
+            s.activate(ID);
+            p.setHealth(0);
+            p.playerTick();
+            near(c, 1, p.getScale(), "Dead entity releases size");
+            p = s.respawn(p, false);
+            size(c, p, 3.6);
             p.teleport(p.getServer().getWorld(World.NETHER),0,100,0,0,0);p.playerTick();size(c,p,3.6);p.teleport(c.getWorld(),room.base.getX()+.5,room.base.getY(),room.base.getZ()+.5,0,0);
             var manager=p.getServer().getOverworld().getPersistentStateManager();var restored=CurseCycleState.createFromNbt(s.state.writeNbt(new NbtCompound(),c.getWorld().getRegistryManager()),c.getWorld().getRegistryManager());manager.set(CurseCycleState.STATE_KEY,restored);p.playerTick();size(c,p,3.6);
             restored.beginActivation();restored.getActiveChallengeIds().clear();restored.getActiveChallengeIds().add(ID);p.playerTick();size(c,p,3.6);

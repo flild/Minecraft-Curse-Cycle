@@ -63,7 +63,7 @@ public final class MovementMemoryChallenge extends Challenge {
     /** Only input transitions produce packets; repeated requests cannot extend the same interval. */
     public static void receive(ServerPlayerEntity player, MovementMemoryPayload request) {
         var server = player.getServer();
-        long serial = CurseCycleState.getServerState(server).getActivationSerial();
+        long serial = CurseCycleState.getServerState(server).getChallengeGeneration(ID);
         int direction = request.direction();
         if (request.activation() != serial || request.sequence() < 0
                 || direction < 0 || direction >= MovementMemoryPayload.DIRECTION_COUNT) return;
@@ -91,7 +91,7 @@ public final class MovementMemoryChallenge extends Challenge {
     public static void tick(MinecraftServer server) {
         var sessions = SESSIONS.get(server);
         if (sessions == null) return;
-        long serial = CurseCycleState.getServerState(server).getActivationSerial();
+        long serial = CurseCycleState.getServerState(server).getChallengeGeneration(ID);
         sessions.values().removeIf(session -> {
             var player = server.getPlayerManager().getPlayer(session.player.getUuid());
             if (player == null || !session.matches(player, serial) || !eligible(player)) {

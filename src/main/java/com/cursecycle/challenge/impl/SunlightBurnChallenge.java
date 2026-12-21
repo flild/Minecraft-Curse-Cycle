@@ -72,7 +72,7 @@ public final class SunlightBurnChallenge extends Challenge {
         if (player == null) return;
         if (player.isRemoved() || !ChallengeActivity.active(player, ID)) { onStop(server, player); return; }
         var players = checks.computeIfAbsent(server, ignored -> new HashMap<>());
-        long activation = CurseCycleState.getServerState(server).getActivationSerial();
+        long activation = CurseCycleState.getServerState(server).getChallengeGeneration(ID);
         var check = players.get(player.getUuid());
         if (check == null || check.activation != activation || check.entityId != player.getId()) {
             check = new Check(activation, player.getId(), new Clock());

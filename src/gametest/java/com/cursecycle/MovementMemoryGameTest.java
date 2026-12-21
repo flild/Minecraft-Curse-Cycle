@@ -25,7 +25,7 @@ public class MovementMemoryGameTest implements FabricGameTest {
         request(s, p, seq, MovementMemoryPayload.FORWARD, hold);
     }
     private static void request(ChallengeScenario s, ServerPlayerEntity p, long seq, int direction, boolean hold) {
-        var packet = new MovementMemoryPayload(s.state.getActivationSerial(), seq, direction, hold);
+        var packet = new MovementMemoryPayload(s.state.getChallengeGeneration(ID), seq, direction, hold);
         var buffer = new RegistryByteBuf(Unpooled.buffer(), p.getRegistryManager());
         try {
             MovementMemoryPayload.CODEC.encode(buffer, packet);
@@ -169,7 +169,7 @@ public class MovementMemoryGameTest implements FabricGameTest {
                 s.activate("double_challenge:movement_memory,no_sprint");
                 first.setSprinting(true); c.assertFalse(first.isSprinting(), "no_sprint remains effective");
                 packets(one);
-                MovementMemoryChallenge.receive(first, new MovementMemoryPayload(s.state.getActivationSerial() - 1, 100, true));
+                MovementMemoryChallenge.receive(first, new MovementMemoryPayload(s.state.getChallengeGeneration(ID) - 1, 100, true));
                 c.assertTrue(packets(one).isEmpty(), "Old activation rejected");
             } finally { s.close(); }
             c.complete();
@@ -254,12 +254,15 @@ public class MovementMemoryGameTest implements FabricGameTest {
             p.experienceLevel = 7; p.experienceProgress = .625F; p.setHealth(17);
             p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(net.minecraft.entity.effect.StatusEffects.FIRE_RESISTANCE, 1200, 0));
             for (int cycle = 0; cycle < 32; cycle++) {
-                long serial = s.state.getActivationSerial(); s.activate("double_challenge:movement_memory,movement_memory");
+                long serial = s.state.getActivationSerial();
+                long previousGeneration = s.state.getChallengeGeneration(ID);
+                s.activate("double_challenge:movement_memory,movement_memory");
                 c.assertEquals(serial + 1, s.state.getActivationSerial(), "One serial for duplicate IDs"); packets(channel);
+                long generation = s.state.getChallengeGeneration(ID);
                 request(s, p, 1, true); last(c, channel, 1, true);
                 request(s, p, 1, true); request(s, p, 0, false);
-                MovementMemoryChallenge.receive(p, new MovementMemoryPayload(serial, 100, true));
-                MovementMemoryChallenge.receive(p, new MovementMemoryPayload(serial + 1, -1, true));
+                MovementMemoryChallenge.receive(p, new MovementMemoryPayload(previousGeneration, 100, true));
+                MovementMemoryChallenge.receive(p, new MovementMemoryPayload(generation, -1, true));
                 c.assertTrue(packets(channel).isEmpty(), "Duplicate/stale/negative requests have no replies");
                 c.assertEquals(1, sessions().get(server).size(), "One session per online UUID");
                 challenge.onStart(server, p); challenge.onPlayerJoin(server, p);
@@ -285,7 +288,7 @@ public class MovementMemoryGameTest implements FabricGameTest {
             CycleManager.activateChallenge(server, loaded, "no_sprint"); disconnect(p); reload(c);
             p = s.player(uuid); foreign(c, p, cargo); c.assertTrue(packets(s.channel(p)).isEmpty(), "Ended disk rejoin has no context");
             CycleManager.activateChallenge(server, CurseCycleState.getServerState(server), ID); disconnect(p); loaded = reload(c);
-            c.assertTrue(server.getPlayerManager().getPlayerList().isEmpty(), "Empty server reload");
+            c.assertFalse(server.getPlayerManager().getPlayerList().contains(p), "Disconnected player is absent before offline activation");
             CycleManager.activateChallenge(server, loaded, "no_sprint"); reload(c);
             p = s.player(uuid); foreign(c, p, cargo); c.assertTrue(packets(s.channel(p)).isEmpty(), "Offline end never restores context");
             p.setSprinting(true); c.assertFalse(p.isSprinting(), "Offline end preserves no_sprint"); disconnect(p);

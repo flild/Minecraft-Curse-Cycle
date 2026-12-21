@@ -1,5 +1,6 @@
 package com.cursecycle.network;
 
+import com.cursecycle.CurseCycleMod;
 import com.cursecycle.challenge.ChallengeRegistry;
 import com.cursecycle.challenge.impl.BlockedDirectionChallenge;
 import com.cursecycle.state.CurseCycleState;
@@ -20,6 +21,20 @@ public class NetworkHandler {
         PayloadTypeRegistry.playS2C().register(BlackHoleStatePayload.ID, BlackHoleStatePayload.CODEC);
         PayloadTypeRegistry.playC2S().register(TimingSettingsRequestPayload.ID, TimingSettingsRequestPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(TimingSettingsPayload.ID, TimingSettingsPayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(CurseCycleSettingsRequestPayload.ID, CurseCycleSettingsRequestPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(CurseCycleSettingsPayload.ID, CurseCycleSettingsPayload.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(CurseCycleSettingsRequestPayload.ID, (payload, context) -> {
+            int result = com.cursecycle.config.CurseCycleSettingsService.handle(context.player(), payload);
+            ServerPlayNetworking.send(context.player(),
+                    com.cursecycle.config.CurseCycleSettingsService.snapshot(context.player(), result));
+            if (payload.save() && result == CurseCycleSettingsPayload.SAVED) {
+                for (var other : context.server().getPlayerManager().getPlayerList()) {
+                    if (other != context.player() && ServerPlayNetworking.canSend(other, CurseCycleSettingsPayload.ID))
+                        ServerPlayNetworking.send(other,
+                                com.cursecycle.config.CurseCycleSettingsService.snapshot(other, CurseCycleSettingsPayload.SNAPSHOT));
+                }
+            }
+        });
         ServerPlayNetworking.registerGlobalReceiver(TimingSettingsRequestPayload.ID, (payload, context) -> {
             int result = com.cursecycle.config.TimingSettingsService.handle(context.player(), payload);
             ServerPlayNetworking.send(context.player(), com.cursecycle.config.TimingSettingsService.snapshot(context.player(), result));
@@ -60,19 +75,26 @@ public class NetworkHandler {
                 CurseCycleState.getServerState(player.getServer()).findPersonalActiveChallengeIds(player.getUuid()));
         var direction = BlockedDirectionChallenge.reconcile(player.getServer());
         String choice = direction != null && effectiveIds.contains(BlockedDirectionChallenge.ID) ? direction.id() : "";
-        CurseCycleSyncPayload payload = new CurseCycleSyncPayload(currentDay, ticksUntilNext, effectiveIds, nextChallengeId, historyIds, choice);
+        var state = CurseCycleState.getServerState(player.getServer());
+        var status = new CurseCycleSyncPayload.CycleStatus(state.isOverlayMode(),
+                activeChallengeIds.size(), CurseCycleMod.getConfig().overlayMaxActiveChallenges,
+                state.isInitialPreparationPending(), state.hasNoOverlayCandidates());
+        CurseCycleSyncPayload payload = new CurseCycleSyncPayload(currentDay, ticksUntilNext, effectiveIds,
+                nextChallengeId, historyIds, choice, status);
         ServerPlayNetworking.send(player, payload);
         com.cursecycle.challenge.impl.BloodTributeChallenge.sync(player);
         com.cursecycle.challenge.impl.HeartbeatChallenge.sync(player);
         com.cursecycle.challenge.impl.SimonSaysChallenge.sync(player);
         if (effectiveIds.contains(com.cursecycle.challenge.impl.HeavyBodyChallenge.ID)) {
             ServerPlayNetworking.send(player, new HeavyBodyPayload(
-                    CurseCycleState.getServerState(player.getServer()).getActivationSerial(), false));
+                    CurseCycleState.getServerState(player.getServer()).getChallengeGeneration(
+                            com.cursecycle.challenge.impl.HeavyBodyChallenge.ID), false));
             com.cursecycle.challenge.impl.HeavyBodyChallenge.sync(player);
         }
         if (effectiveIds.contains(com.cursecycle.challenge.impl.MovementMemoryChallenge.ID))
             ServerPlayNetworking.send(player, new MovementMemoryPayload(
-                    CurseCycleState.getServerState(player.getServer()).getActivationSerial(), -1, false));
+                    CurseCycleState.getServerState(player.getServer()).getChallengeGeneration(
+                            com.cursecycle.challenge.impl.MovementMemoryChallenge.ID), -1, false));
     }
 
     static List<String> getEffectiveActiveIds(List<String> globalIds, List<String> personalIds) {
@@ -90,11 +112,13 @@ public class NetworkHandler {
     }
 
     public static void triggerWheelForPlayer(ServerPlayerEntity player, List<String> candidateIds, String winnerId) {
-        ServerPlayNetworking.send(player, new TriggerWheelPayload(candidateIds, winnerId));
+        ServerPlayNetworking.send(player, new TriggerWheelPayload(candidateIds, winnerId,
+                CurseCycleState.getServerState(player.getServer()).isOverlayMode()));
     }
 
     public static void triggerWheelForAll(MinecraftServer server, List<String> candidateIds, String winnerId) {
-        TriggerWheelPayload payload = new TriggerWheelPayload(candidateIds, winnerId);
+        TriggerWheelPayload payload = new TriggerWheelPayload(candidateIds, winnerId,
+                CurseCycleState.getServerState(server).isOverlayMode());
         for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
             ServerPlayNetworking.send(player, payload);
         }

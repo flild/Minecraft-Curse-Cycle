@@ -25,6 +25,11 @@ public class CurseCycleConfig {
     public double noticeLeadTimeDays = 1;
     public int initialPreparationSeconds = 60;
     public int maxActiveChallenges = 1;
+    public boolean overlayMode = false;
+    public int overlayMaxActiveChallenges = 5;
+    public double overlayIntervalDays = 5;
+    public double overlayNoticeDays = 1;
+    public int overlayPreparationSeconds = 60;
     public boolean allowDuplicatesInHistory = true;
     public boolean enableWheelAnimation = true;
     public boolean enableHudOverlay = true;
@@ -100,6 +105,11 @@ public class CurseCycleConfig {
         if (!Double.isFinite(noticeLeadTimeDays)) noticeLeadTimeDays = 1;
         noticeLeadTimeDays = Math.clamp(noticeLeadTimeDays, 0, challengeIntervalDays);
         maxActiveChallenges = Math.max(1, maxActiveChallenges);
+        overlayMaxActiveChallenges = Math.max(1, overlayMaxActiveChallenges);
+        if (!TimingSettings.isValidInterval(overlayIntervalDays)) overlayIntervalDays = 5;
+        if (!Double.isFinite(overlayNoticeDays)) overlayNoticeDays = 1;
+        overlayNoticeDays = Math.clamp(overlayNoticeDays, 0, overlayIntervalDays);
+        overlayPreparationSeconds = Math.max(0, overlayPreparationSeconds);
         hudScalePercent = Math.clamp(hudScalePercent, 50, 100);
         hudPositionX = Math.max(0, hudPositionX);
         hudPositionY = Math.max(0, hudPositionY);
@@ -132,6 +142,10 @@ public class CurseCycleConfig {
 
     public long noticeTicks() {
         return TimingSettings.daysToTicks(noticeLeadTimeDays);
+    }
+
+    public TimingSettings overlayTiming() {
+        return new TimingSettings(overlayIntervalDays, overlayNoticeDays, overlayPreparationSeconds);
     }
 
     private static boolean validWeights(List<Integer> weights) {

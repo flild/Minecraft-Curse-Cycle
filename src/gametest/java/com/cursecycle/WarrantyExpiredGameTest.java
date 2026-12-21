@@ -185,7 +185,7 @@ public class WarrantyExpiredGameTest implements FabricGameTest {
         });
     }
 
-    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "warranty_passive", tickLimit = 130)
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "warranty_passive_equipped", tickLimit = 130)
     public void realTicksWearEquippedItemsButNotInventoryOrGround(TestContext c) {
         var s = new ChallengeScenario(c); var p = ready(s);
         var tool = hand(p, Items.DIAMOND_PICKAXE);
@@ -198,11 +198,11 @@ public class WarrantyExpiredGameTest implements FabricGameTest {
         var ground = new ItemEntity(c.getWorld(), p.getX() + 3, p.getY(), p.getZ(), new ItemStack(Items.DIAMOND_AXE));
         ground.setNeverDespawn(); ground.setPickupDelayInfinite(); ground.setNoGravity(true); c.getWorld().spawnEntity(ground);
         s.activate(ID); sample(p);
-        later(c, s, 19, () -> {
+        later(c, s, 10, () -> {
             for (var part : armor) c.assertEquals(0, part.getDamage(), "Full armor interval before wear");
             c.assertEquals(0, tool.getDamage(), "Hands get grace");
         });
-        later(c, s, 21, () -> {
+        later(c, s, 11, () -> {
             for (var part : armor) c.assertEquals(1, part.getDamage(), "Idle worn armor loses one per second");
             c.assertEquals(0, shield.getDamage(), "Offhand gets the same grace");
         });
@@ -210,9 +210,9 @@ public class WarrantyExpiredGameTest implements FabricGameTest {
         later(c, s, 41, () -> {
             c.assertEquals(1, tool.getDamage(), "Main hand wears at forty ticks");
             c.assertEquals(1, shield.getDamage(), "Offhand wears independently");
-            for (var part : armor) c.assertEquals(2, part.getDamage(), "All four armor slots wear");
+            for (var part : armor) c.assertEquals(4, part.getDamage(), "All four armor slots wear every ten ticks");
         });
-        later(c, s, 45, () -> {
+        later(c, s, 42, () -> {
             p.setStackInHand(Hand.MAIN_HAND, spare); p.getInventory().setStack(9, tool);
             p.setStackInHand(Hand.OFF_HAND, ItemStack.EMPTY);
             for (int i = 0; i < slots.length; i++) {
@@ -220,24 +220,24 @@ public class WarrantyExpiredGameTest implements FabricGameTest {
             }
             sample(p);
         });
-        later(c, s, 70, () -> {
+        later(c, s, 66, () -> {
             c.assertEquals(0, spare.getDamage(), "New stack gets its own grace");
             c.assertEquals(1, tool.getDamage(), "Stored tool stops wearing");
-            for (var part : armor) c.assertEquals(2, part.getDamage(), "Removed armor stops wearing");
+            for (var part : armor) c.assertEquals(4, part.getDamage(), "Removed armor stops wearing");
         });
-        later(c, s, 86, () -> {
+        later(c, s, 83, () -> {
             c.assertEquals(1, spare.getDamage(), "Held weapon wears after grace");
             c.assertEquals(0, ground.getStack().getDamage(), "Ground item unaffected");
             ground.discard(); s.activate("test_easy");
         });
-        later(c, s, 115, () -> {
+        later(c, s, 110, () -> {
             try {
                 c.assertEquals(1, spare.getDamage(), "Stop freezes future wear without refund"); c.complete();
             } finally { ground.discard(); s.close(); }
         });
     }
 
-    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "warranty_grace", tickLimit = 130)
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "warranty_grace_mining", tickLimit = 130)
     public void quickMiningAndReequippingResetOnlyHandGrace(TestContext c) {
         var s = new ChallengeScenario(c); var p = ready(s); var pick = hand(p, Items.DIAMOND_PICKAXE);
         s.activate(ID); sample(p);
@@ -265,7 +265,7 @@ public class WarrantyExpiredGameTest implements FabricGameTest {
             c.assertEquals(3, pick.getDamage(), "Changing durability did not renew the grace");
             sample(p); sample(p); c.assertEquals(3, pick.getDamage(), "Repeated calls in same tick never multiply wear");
         });
-        later(c, s, 107, () -> {
+        later(c, s, 101, () -> {
             try { c.assertEquals(4, pick.getDamage(), "Subsequent idle loss every twenty ticks"); c.complete(); }
             finally { s.close(); }
         });
@@ -324,7 +324,7 @@ public class WarrantyExpiredGameTest implements FabricGameTest {
         });
         later(c, s, 81, () -> {
             try {
-                c.assertTrue(pick.getDamage() >= 0 && pick.getDamage() <= 3, "Unbreaking passive wear remains bounded by three losses");
+                c.assertTrue(pick.getDamage() >= 0 && pick.getDamage() <= 4, "Unbreaking passive wear remains bounded by four losses");
                 c.assertEquals(0, shield.getDamage(), "Unbreakable offhand never wears");
                 c.assertEquals(before + 1, p.getStatHandler().getStat(Stats.BROKEN.getOrCreateStat(Items.DIAMOND_CHESTPLATE)), "Empty slot does not repeat break");
                 c.complete();

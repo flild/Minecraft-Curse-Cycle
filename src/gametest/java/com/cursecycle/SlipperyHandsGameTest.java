@@ -30,7 +30,7 @@ import java.util.UUID;
 
 public class SlipperyHandsGameTest implements FabricGameTest {
     // Synchronous to keep the shared challenge selection isolated from other tests.
-    @GameTest(templateName = EMPTY_STRUCTURE)
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "slippery_hands_lifecycle")
     public void icePhysicsAndLifecycle(TestContext context) throws Exception {
         var world = context.getWorld();
         var server = world.getServer();
@@ -47,7 +47,7 @@ public class SlipperyHandsGameTest implements FabricGameTest {
         ServerPlayerEntity player = createPlayer(context, UUID.randomUUID());
         var challenge = ChallengeRegistry.get(SlipperyHandsChallenge.ID);
         try {
-            CycleManager.activateChallenge(server, state, "test_easy");
+            CycleManager.activateChallenge(server, state, "no_sprint");
             double normal = step(player, floor, true, Vec3d.ZERO);
             world.setBlockState(floor, Blocks.ICE.getDefaultState());
             double ice = step(player, floor, true, Vec3d.ZERO);
@@ -100,7 +100,7 @@ public class SlipperyHandsGameTest implements FabricGameTest {
             player.baseTick();
             context.assertTrue(player.isTouchingWater(), "Control: water physics are active");
             double activeWater = step(player, floor, true, Vec3d.ZERO);
-            CycleManager.activateChallenge(server, state, "test_easy");
+            CycleManager.activateChallenge(server, state, "no_sprint");
             near(context, activeWater, step(player, floor, true, Vec3d.ZERO), "Water movement must be unchanged");
             world.setBlockState(floor.up(), Blocks.AIR.getDefaultState());
             player.baseTick();
@@ -153,7 +153,7 @@ public class SlipperyHandsGameTest implements FabricGameTest {
             near(context, Blocks.ICE.getSlipperiness(), SlipperyHandsChallenge.getSlipperiness(player, 0.6F), "Double challenge keeps ice friction");
             player.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, 200, 1));
             Vec3d velocity = player.getVelocity();
-            CycleManager.activateChallenge(server, state, "test_easy");
+            CycleManager.activateChallenge(server, state, "no_sprint");
             context.assertTrue(player.hasStatusEffect(StatusEffects.SPEED), "Stopping must preserve other effects");
             context.assertEquals(velocity, player.getVelocity(), "Stopping must preserve current velocity");
             near(context, 0.6, SlipperyHandsChallenge.getSlipperiness(player, 0.6F), "Stopping restores original friction immediately");
@@ -166,7 +166,7 @@ public class SlipperyHandsGameTest implements FabricGameTest {
         } finally {
             challenge.setEnabled(true);
             manager.remove(player);
-            CycleManager.activateChallenge(server, state, "test_easy");
+            CycleManager.activateChallenge(server, state, "no_sprint");
         }
         // Let chunk tasks queued by dimension transfers finish before server shutdown.
         context.waitAndRun(5, context::complete);

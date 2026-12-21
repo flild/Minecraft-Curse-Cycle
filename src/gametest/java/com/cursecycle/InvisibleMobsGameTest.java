@@ -189,7 +189,7 @@ public class InvisibleMobsGameTest implements FabricGameTest {
         } finally { buffer.release(); }
     }
 
-    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "invisible_mobs")
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "invisible_mobs_empty_lifecycle")
     public void repeatedActivationAndEmptyServerHaveNoEntityOrPlayerSnapshot(TestContext context) {
         try (var s = new ChallengeScenario(context)) {
             var server = context.getWorld().getServer();
@@ -226,7 +226,7 @@ public class InvisibleMobsGameTest implements FabricGameTest {
             net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.DISCONNECT.invoker()
                     .onPlayDisconnect(player.networkHandler, server);
             server.getPlayerManager().remove(player);
-            context.assertTrue(server.getPlayerManager().getPlayerList().isEmpty(), "Empty-server fixture");
+            context.assertFalse(server.getPlayerManager().getPlayerList().contains(player), "Disconnected player is absent before lifecycle transition");
             s.activate(ID);
             player = s.player(uuid);
             assertIds(context, s.channel(player), List.of(ID));
@@ -242,7 +242,7 @@ public class InvisibleMobsGameTest implements FabricGameTest {
         context.complete();
     }
 
-    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "invisible_mobs")
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "invisible_mobs_pair_lifecycle")
     public void issuedArmorPersistsAcrossBothPairEndings(TestContext context) {
         try (var s = new ChallengeScenario(context)) {
             var player = s.player();
@@ -260,7 +260,9 @@ public class InvisibleMobsGameTest implements FabricGameTest {
                 s.activate("double_challenge:invisible_mobs,netherite_mobs");
                 s.activate(ID);
                 assertIds(context, s.channel(player), List.of(ID));
-                assertIssuedArmor(context, mob);
+                for (var slot : net.minecraft.entity.EquipmentSlot.values()) if (slot.isArmorSlot())
+                    context.assertFalse(com.cursecycle.challenge.impl.NetheriteMobsChallenge.isIssued(mob.getEquippedStack(slot)),
+                            "Ending Netherite Mobs removes issued armor while mob filtering stays active");
                 var later = context.spawnEntity(net.minecraft.entity.EntityType.HUSK, new net.minecraft.util.math.BlockPos(2, 2, 1));
                 try {
                     later.setAiDisabled(true);

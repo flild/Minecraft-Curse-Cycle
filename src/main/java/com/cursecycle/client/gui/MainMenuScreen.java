@@ -7,10 +7,10 @@ import com.cursecycle.challenge.ChallengeUtils;
 import com.cursecycle.challenge.impl.FloorIsLavaChallenge;
 import com.cursecycle.client.BlockedDirectionInput;
 import com.cursecycle.client.ClientDataHolder;
-import com.cursecycle.client.ClientTimingSettings;
+import com.cursecycle.client.ClientCurseCycleSettings;
 import com.cursecycle.config.TimingSettings;
-import com.cursecycle.network.TimingSettingsPayload;
-import com.cursecycle.network.TimingSettingsRequestPayload;
+import com.cursecycle.network.CurseCycleSettingsPayload;
+import com.cursecycle.network.CurseCycleSettingsRequestPayload;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
@@ -25,6 +25,8 @@ import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 /** The H-key journal also explains the mod and edits the server's timing settings. */
 public class MainMenuScreen extends Screen {
@@ -46,8 +48,11 @@ public class MainMenuScreen extends Screen {
     private String stateSignature = "";
     private final List<Paragraph> paragraphs = new ArrayList<>();
     private final List<SettingControl> settingControls = new ArrayList<>();
-    private String[] timingDraft;
-    private TimingSettings baseline;
+    private String[] classicDraft, overlayDraft;
+    private String limitDraft;
+    private CurseCycleSettingsPayload baseline;
+    private boolean overlayDraftMode;
+    private Set<String> enabledDraft = new LinkedHashSet<>();
     private long settingsRevision = -1;
     private boolean saving;
     private int saveTicks;
@@ -94,8 +99,15 @@ public class MainMenuScreen extends Screen {
         } else if (activeTab == DEBUG) {
             buildDebug();
         } else if (activeTab == ACTIVE) {
+            if (ClientDataHolder.isOverlayMode()) {
+                paragraph(Text.translatable("text.cursecycle.overlay.status", ClientDataHolder.getGlobalActiveCount(),
+                        ClientDataHolder.getOverlayLimit()), CurseStyle.BRONZE);
+                paragraph(Text.translatable("text.cursecycle.overlay.active_help"), CurseStyle.MUTED);
+            }
             for (String id : ClientDataHolder.getActiveChallengeIds()) addEntry(id, true);
         } else if (activeTab == NEXT) {
+            if (ClientDataHolder.isOverlayMode())
+                paragraph(Text.translatable("text.cursecycle.overlay.selection_help"), CurseStyle.MUTED);
             String next = ClientDataHolder.getNextChallengeId();
             if (next != null && !next.isEmpty()) {
                 List<String> subs = ChallengeUtils.parseSubChallengeIds(next);
@@ -103,6 +115,8 @@ public class MainMenuScreen extends Screen {
                 else for (String id : subs) addEntry(id, true);
             }
         } else if (activeTab == HISTORY) {
+            if (ClientDataHolder.isOverlayMode())
+                paragraph(Text.translatable("text.cursecycle.overlay.history_help"), CurseStyle.MUTED);
             List<String> history = ClientDataHolder.getHistoryChallengeIds();
             int perPage = historyPerPage();
             int pages = Math.max(1, (history.size() + perPage - 1) / perPage);
@@ -118,6 +132,14 @@ public class MainMenuScreen extends Screen {
             newer.active = historyPage > 0;
         } else {
             buildSettings();
+        }
+        if (ClientDataHolder.isOverlayMode() && entries.isEmpty()
+                && (activeTab == ACTIVE || activeTab == NEXT || activeTab == HISTORY)) {
+            String key = activeTab == ACTIVE ? "text.cursecycle.no_active"
+                    : activeTab == HISTORY ? "text.cursecycle.menu.no_history"
+                    : ClientDataHolder.hasNoCandidates() ? "text.cursecycle.overlay.no_candidates"
+                    : "text.cursecycle.menu.no_next";
+            paragraph(Text.translatable(key), CurseStyle.MUTED);
         }
         scroll = Math.clamp(scroll, 0, Math.max(0, contentHeight - (bodyBottom - bodyTop)));
         positionSettingControls();
@@ -160,10 +182,12 @@ public class MainMenuScreen extends Screen {
         paragraph("home.about_title", CurseStyle.BRONZE);
         paragraph("home.about", CurseStyle.TEXT);
         paragraph("home.rules_title", CurseStyle.BRONZE);
-        paragraph("home.rules", CurseStyle.TEXT);
-        var snapshot = ClientTimingSettings.get();
+        if (ClientDataHolder.isOverlayMode()) paragraph(Text.translatable("text.cursecycle.overlay.rules"), CurseStyle.TEXT);
+        else paragraph("home.rules", CurseStyle.TEXT);
+        var snapshot = ClientCurseCycleSettings.get();
         if (snapshot != null)
-            paragraph("home.timing", CurseStyle.MUTED, snapshot.preparationSeconds(), formatDays(snapshot.intervalDays()), formatDays(snapshot.noticeDays()));
+            paragraph("home.timing", CurseStyle.MUTED, snapshot.overlayMode() ? "Overlay" : "Classic",
+                    snapshot.overlayMode() ? formatDays(snapshot.overlayIntervalDays()) : formatDays(snapshot.classicIntervalDays()));
         paragraph("home.use_title", CurseStyle.BRONZE);
         paragraph("home.use", CurseStyle.TEXT,
                 com.cursecycle.CurseCycleClient.openMenuKeyBinding.getBoundKeyLocalizedText());
@@ -172,12 +196,18 @@ public class MainMenuScreen extends Screen {
 
     private void buildCommands() {
         paragraph("commands.read_title", CurseStyle.BRONZE);
-        for (String command : List.of("active", "next", "history", "list"))
-            paragraph("commands." + command, CurseStyle.TEXT);
+        boolean overlay = ClientDataHolder.isOverlayMode();
+        for (String command : List.of("active", "next", "history", "list")) {
+            String key = overlay && !command.equals("list") ? "commands.overlay." + command : "commands." + command;
+            paragraph(key, CurseStyle.TEXT);
+        }
         paragraph("commands.admin_title", CurseStyle.BRONZE);
         paragraph("commands.permissions", CurseStyle.MUTED);
-        for (String command : List.of("trigger_spin", "activate_next", "activate", "setday", "reset"))
-            paragraph("commands." + command, CurseStyle.TEXT);
+        for (String command : List.of("trigger_spin", "activate_next", "activate", "setday", "reset")) {
+            String key = overlay && List.of("trigger_spin", "activate_next", "activate").contains(command)
+                    ? "commands.overlay." + command : "commands." + command;
+            paragraph(key, CurseStyle.TEXT);
+        }
         paragraph("commands.alias", CurseStyle.MUTED);
     }
 
@@ -191,14 +221,16 @@ public class MainMenuScreen extends Screen {
                 Text.translatable("text.cursecycle.menu.debug.trigger_spin"),
                 b -> runDebugCommand("fdc trigger_spin")), row);
         contentHeight += 29;
-        paragraph("debug.trigger_spin_help", CurseStyle.MUTED);
+        paragraph(ClientDataHolder.isOverlayMode() ? "debug.overlay.trigger_spin_help" : "debug.trigger_spin_help",
+                CurseStyle.MUTED);
 
         row = contentHeight;
         addSettingControl(button(left + 12, top + row, Math.min(150, panelWidth - 24),
                 Text.translatable("text.cursecycle.menu.debug.activate_next"),
                 b -> runDebugCommand("fdc activate_next")), row);
         contentHeight += 29;
-        paragraph("debug.activate_next_help", CurseStyle.MUTED);
+        paragraph(ClientDataHolder.isOverlayMode() ? "debug.overlay.activate_next_help" : "debug.activate_next_help",
+                CurseStyle.MUTED);
 
         row = contentHeight;
         addSettingControl(button(left + 12, top + row, Math.min(150, panelWidth - 24),
@@ -213,56 +245,85 @@ public class MainMenuScreen extends Screen {
             client.getNetworkHandler().sendChatCommand(command);
     }
 
-    private void loadTimingDraft() {
-        var snapshot = ClientTimingSettings.get();
+    private void loadSettingsDraft() {
+        var snapshot = ClientCurseCycleSettings.get();
         if (snapshot == null) return;
-        baseline = snapshot.settings();
-        timingDraft = new String[]{formatDays(baseline.intervalDays()), formatDays(baseline.noticeDays()),
-                Integer.toString(baseline.preparationSeconds())};
+        baseline = snapshot;
+        overlayDraftMode = snapshot.overlayMode();
+        limitDraft = Integer.toString(snapshot.maxActiveChallenges());
+        classicDraft = new String[]{formatDays(snapshot.classicIntervalDays()), formatDays(snapshot.classicNoticeDays()),
+                Integer.toString(snapshot.classicPreparationSeconds())};
+        overlayDraft = new String[]{formatDays(snapshot.overlayIntervalDays()), formatDays(snapshot.overlayNoticeDays()),
+                Integer.toString(snapshot.overlayPreparationSeconds())};
+        enabledDraft = new LinkedHashSet<>(snapshot.enabledChallengeIds());
     }
 
     private static String formatDays(double days) {
         return java.math.BigDecimal.valueOf(days).stripTrailingZeros().toPlainString();
     }
 
-    private TimingSettings parsedDraft() {
-        if (timingDraft == null) return null;
+    private TimingSettings parsedTiming(String[] draft) {
+        if (draft == null) return null;
         try {
-            var settings = new TimingSettings(Double.parseDouble(timingDraft[0].replace(',', '.')),
-                    Double.parseDouble(timingDraft[1].replace(',', '.')),
-                    Integer.parseInt(timingDraft[2]));
+            var settings = new TimingSettings(Double.parseDouble(draft[0].replace(',', '.')),
+                    Double.parseDouble(draft[1].replace(',', '.')),
+                    Integer.parseInt(draft[2]));
             return settings.isValid() ? settings : null;
         } catch (NumberFormatException ignored) { return null; }
     }
 
+    private int parsedLimit() {
+        try { return Integer.parseInt(limitDraft); } catch (NumberFormatException ignored) { return -1; }
+    }
+
     private void buildSettings() {
-        if (timingDraft == null) loadTimingDraft();
-        paragraph("setting.timing", CurseStyle.BRONZE);
-        var snapshot = ClientTimingSettings.get();
+        if (baseline == null) loadSettingsDraft();
+        paragraph("setting.server", CurseStyle.BRONZE);
+        var snapshot = ClientCurseCycleSettings.get();
         String access = snapshot == null
                 ? supportsSettings() ? "loading" : "unavailable"
                 : snapshot.editable() ? "scope" : "readonly";
         paragraph("setting." + access, CurseStyle.MUTED);
-        String[] labels = {"interval", "notice", "preparation"};
         int controlsX = left + panelWidth - 112;
-        for (int i = 0; i < labels.length; i++) {
-            int row = contentHeight;
-            var lines = textRenderer.wrapLines(Text.translatable("text.cursecycle.menu.setting." + labels[i]), panelWidth - 146);
-            paragraphs.add(new Paragraph(lines, row + 5, CurseStyle.TEXT));
-            int index = i;
-            var field = new TextFieldWidget(textRenderer, controlsX, bodyTop + row, 96, 20,
-                    Text.translatable("text.cursecycle.menu.setting." + labels[i]));
-            field.setMaxLength(index < 2 ? 24 : 10);
-            field.setText(timingDraft == null ? "" : timingDraft[i]);
-            field.setTextPredicate(value -> index < 2 ? value.matches("[0-9]*([.,][0-9]*)?")
-                    : value.chars().allMatch(Character::isDigit));
-            field.setChangedListener(value -> { timingDraft[index] = value; saveStatus = ""; updateApplyButton(); });
-            field.setEditable(snapshot != null && snapshot.editable() && !saving);
-            addSettingControl(field, row);
-            contentHeight += Math.max(25, lines.size() * 11 + 10);
+        int row = contentHeight;
+        settingLabel("mode", row);
+        var modeButton = button(controlsX, bodyTop + row, 96,
+                modeText(overlayDraftMode), b -> { overlayDraftMode = !overlayDraftMode; saveStatus = ""; clearAndInit(); });
+        modeButton.active = snapshot != null && snapshot.editable() && !saving;
+        addSettingControl(modeButton, row);
+        contentHeight += 29;
+        row = contentHeight;
+        settingLabel("limit", row);
+        var limit = new TextFieldWidget(textRenderer, controlsX, bodyTop + row, 96,
+                20, Text.translatable("text.cursecycle.menu.setting.limit"));
+        limit.setMaxLength(6);
+        limit.setText(limitDraft == null ? "" : limitDraft);
+        limit.setTextPredicate(value -> value.chars().allMatch(Character::isDigit));
+        limit.setChangedListener(value -> { limitDraft = value; saveStatus = ""; updateApplyButton(); });
+        limit.setEditable(snapshot != null && snapshot.editable() && !saving);
+        addSettingControl(limit, row);
+        contentHeight += 29;
+
+        paragraph("setting.classic", CurseStyle.BRONZE);
+        contentHeight = buildTimingFields("classic", classicDraft, snapshot, contentHeight);
+        paragraph("setting.overlay", CurseStyle.BRONZE);
+        contentHeight = buildTimingFields("overlay", overlayDraft, snapshot, contentHeight);
+        paragraph("setting.toggles", CurseStyle.BRONZE);
+        paragraph("setting.toggles_help", CurseStyle.MUTED);
+        for (var challenge : ChallengeRegistry.getAll()) {
+            int toggleRow = contentHeight;
+            boolean enabled = enabledDraft.contains(challenge.getId());
+            var toggle = button(left + 12, bodyTop + toggleRow, panelWidth - 24,
+                    Text.literal((enabled ? "✓ " : "□ ") + challenge.getName()), b -> {
+                        if (enabledDraft.contains(challenge.getId())) enabledDraft.remove(challenge.getId());
+                        else enabledDraft.add(challenge.getId());
+                        saveStatus = ""; clearAndInit();
+                    });
+            toggle.active = snapshot != null && snapshot.editable() && !saving;
+            addSettingControl(toggle, toggleRow);
+            contentHeight += 24;
         }
-        paragraph("setting.validation", CurseStyle.MUTED);
-        paragraph("setting.applies", CurseStyle.MUTED);
+        contentHeight += 3;
         paragraph("setting.display", CurseStyle.BRONZE);
         var config = CurseCycleMod.getConfig();
         int rowY = contentHeight;
@@ -312,13 +373,44 @@ public class MainMenuScreen extends Screen {
         contentHeight = rowY + 27;
         applyButton = addDrawableChild(button(left + 12, top + panelHeight - 27, 120,
                 Text.translatable("text.cursecycle.menu.setting." + (saving ? "saving" : "apply")), b -> {
-                    var draft = parsedDraft();
-                    if (draft == null || !supportsSettings()) return;
+                    var classic = parsedTiming(classicDraft);
+                    var overlay = parsedTiming(overlayDraft);
+                    int max = parsedLimit();
+                    if (classic == null || overlay == null || max < 1 || !supportsSettings()) return;
                     saving = true; saveTicks = 0; saveStatus = "saving";
-                    ClientPlayNetworking.send(new TimingSettingsRequestPayload(true, draft.intervalDays(), draft.noticeDays(), draft.preparationSeconds()));
+                    ClientPlayNetworking.send(new CurseCycleSettingsRequestPayload(true, overlayDraftMode, max,
+                            classic.intervalDays(), classic.noticeDays(), classic.preparationSeconds(),
+                            overlay.intervalDays(), overlay.noticeDays(), overlay.preparationSeconds(),
+                            List.copyOf(enabledDraft)));
                     clearAndInit();
                 }));
         updateApplyButton();
+    }
+
+    private int buildTimingFields(String prefix, String[] draft, CurseCycleSettingsPayload snapshot, int start) {
+        String[] labels = {"interval", "notice", "preparation"};
+        int controlsX = left + panelWidth - 112;
+        for (int i = 0; i < labels.length; i++) {
+            int row = start;
+            var lines = textRenderer.wrapLines(Text.translatable("text.cursecycle.menu.setting." + prefix + "_" + labels[i]), panelWidth - 146);
+            paragraphs.add(new Paragraph(lines, row + 5, CurseStyle.TEXT));
+            int index = i;
+            var field = new TextFieldWidget(textRenderer, controlsX, bodyTop + row, 96, 20,
+                    Text.translatable("text.cursecycle.menu.setting." + prefix + "_" + labels[i]));
+            field.setMaxLength(index < 2 ? 24 : 10);
+            field.setText(draft == null ? "" : draft[i]);
+            field.setTextPredicate(value -> index < 2 ? value.matches("[0-9]*([.,][0-9]*)?")
+                    : value.chars().allMatch(Character::isDigit));
+            field.setChangedListener(value -> {
+                if (draft != null) draft[index] = value;
+                saveStatus = "";
+                updateApplyButton();
+            });
+            field.setEditable(snapshot != null && snapshot.editable() && !saving);
+            addSettingControl(field, row);
+            start += Math.max(25, lines.size() * 11 + 10);
+        }
+        return start;
     }
 
     private void settingLabel(String key, int row) {
@@ -347,31 +439,52 @@ public class MainMenuScreen extends Screen {
 
     private void updateApplyButton() {
         if (applyButton == null) return;
-        var snapshot = ClientTimingSettings.get();
-        var draft = parsedDraft();
-        applyButton.active = !saving && snapshot != null && snapshot.editable() && draft != null
-                && !draft.equals(snapshot.settings()) && supportsSettings();
+        var snapshot = ClientCurseCycleSettings.get();
+        applyButton.active = !saving && snapshot != null && snapshot.editable()
+                && parsedTiming(classicDraft) != null && parsedTiming(overlayDraft) != null
+                && parsedLimit() > 0 && supportsSettings();
+    }
+
+    private boolean draftsMatch(CurseCycleSettingsPayload snapshot) {
+        var classic = parsedTiming(classicDraft);
+        var overlay = parsedTiming(overlayDraft);
+        return classic != null && overlay != null && parsedLimit() == snapshot.maxActiveChallenges()
+                && overlayDraftMode == snapshot.overlayMode()
+                && classic.intervalDays() == snapshot.classicIntervalDays()
+                && classic.noticeDays() == snapshot.classicNoticeDays()
+                && classic.preparationSeconds() == snapshot.classicPreparationSeconds()
+                && overlay.intervalDays() == snapshot.overlayIntervalDays()
+                && overlay.noticeDays() == snapshot.overlayNoticeDays()
+                && overlay.preparationSeconds() == snapshot.overlayPreparationSeconds()
+                && enabledDraft.equals(new LinkedHashSet<>(snapshot.enabledChallengeIds()));
     }
 
     private boolean supportsSettings() {
-        return client != null && client.getNetworkHandler() != null && ClientPlayNetworking.canSend(TimingSettingsRequestPayload.ID);
+        return client != null && client.getNetworkHandler() != null && ClientPlayNetworking.canSend(CurseCycleSettingsRequestPayload.ID);
     }
 
     private Text switchText(boolean value) {
         return Text.translatable(value ? "options.on" : "options.off");
     }
 
+    private Text modeText(boolean overlay) {
+        return Text.translatable(overlay ? "text.cursecycle.menu.setting.mode_overlay"
+                : "text.cursecycle.menu.setting.mode_classic");
+    }
+
     @Override public void tick() {
-        if (settingsRevision != ClientTimingSettings.revision()) {
-            settingsRevision = ClientTimingSettings.revision();
-            var snapshot = ClientTimingSettings.get();
+        if (settingsRevision != ClientCurseCycleSettings.revision()) {
+            settingsRevision = ClientCurseCycleSettings.revision();
+            var snapshot = ClientCurseCycleSettings.get();
             if (snapshot != null) {
-                if (timingDraft == null || saving || java.util.Objects.equals(parsedDraft(), baseline)) loadTimingDraft();
+                boolean reloadDraft = baseline == null || saving || draftsMatch(baseline);
+                if (reloadDraft) loadSettingsDraft();
+                else baseline = snapshot;
                 saveStatus = switch (snapshot.result()) {
-                    case TimingSettingsPayload.SAVED -> "saved";
-                    case TimingSettingsPayload.DENIED -> "readonly";
-                    case TimingSettingsPayload.INVALID -> "invalid";
-                    case TimingSettingsPayload.SAVE_FAILED -> "failed";
+                    case CurseCycleSettingsPayload.SAVED -> "saved";
+                    case CurseCycleSettingsPayload.DENIED -> "readonly";
+                    case CurseCycleSettingsPayload.INVALID -> "invalid";
+                    case CurseCycleSettingsPayload.SAVE_FAILED -> "failed";
                     default -> "";
                 };
                 saving = false;
@@ -383,7 +496,8 @@ public class MainMenuScreen extends Screen {
         }
         String signature = ClientDataHolder.getActiveChallengeIds().toString()
                 + ClientDataHolder.getNextChallengeId() + ClientDataHolder.getHistoryChallengeIds()
-                + ClientDataHolder.getBlockedDirection();
+                + ClientDataHolder.getBlockedDirection() + ClientDataHolder.isOverlayMode()
+                + ClientDataHolder.hasNoCandidates() + ClientDataHolder.getGlobalActiveCount() + ClientDataHolder.getOverlayLimit();
         if (!stateSignature.equals(signature)) {
             stateSignature = signature;
             if (activeTab != SETTINGS) clearAndInit();
@@ -406,12 +520,14 @@ public class MainMenuScreen extends Screen {
         } else if (activeTab == HOME || activeTab == COMMANDS || activeTab == DEBUG || activeTab == SETTINGS) {
             renderParagraphs(context);
         } else {
+            renderParagraphs(context);
             context.enableScissor(left + 10, bodyTop, left + panelWidth - 10, bodyBottom);
-            if (entries.isEmpty()) {
+            if (entries.isEmpty() && !ClientDataHolder.isOverlayMode()) {
                 String key = activeTab == ACTIVE ? "text.cursecycle.no_active"
-                        : activeTab == NEXT ? "text.cursecycle.menu.no_next" : "text.cursecycle.menu.no_history";
+                        : activeTab == NEXT ? (ClientDataHolder.hasNoCandidates() ? "text.cursecycle.overlay.no_candidates"
+                        : "text.cursecycle.menu.no_next") : "text.cursecycle.menu.no_history";
                 CurseStyle.wrapped(context, textRenderer, Text.translatable(key),
-                        left + 14, bodyTop + 8, panelWidth - 28, CurseStyle.MUTED);
+                        left + 14, bodyTop + contentHeight - scroll + 8, panelWidth - 28, CurseStyle.MUTED);
             }
             for (Entry entry : entries) renderEntry(context, entry, mouseX, mouseY);
             context.disableScissor();

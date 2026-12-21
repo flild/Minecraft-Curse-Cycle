@@ -84,7 +84,7 @@ public final class BloodTributeChallenge extends Challenge {
     /** Always registered, including while disabled. Once per actual server tick, not per onTick invocation. */
     public static void tick(MinecraftServer server) {
         var state = CurseCycleState.getServerState(server);
-        var clock = new Clock(state, state.getActivationSerial(), server.getTicks());
+        var clock = new Clock(state, state.getChallengeGeneration(ID), server.getTicks());
         if (clock.equals(CLOCKS.put(server, clock))) return;
         var challenge = ChallengeRegistry.get(ID);
         if (challenge == null || !challenge.isEnabled()

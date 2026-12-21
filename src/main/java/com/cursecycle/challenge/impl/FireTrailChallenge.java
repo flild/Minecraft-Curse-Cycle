@@ -46,7 +46,7 @@ public final class FireTrailChallenge extends Challenge {
         final Map<UUID, Session> sessions = new LinkedHashMap<>();
         final Map<Site, Fire> fires = new LinkedHashMap<>();
         Trail(CurseCycleState state, int now) {
-            this.state = state; activation = state.getActivationSerial(); lastTick = now - 1;
+            this.state = state; activation = state.getChallengeGeneration(ID); lastTick = now - 1;
         }
     }
     private static boolean active(ServerPlayerEntity p) {
@@ -123,7 +123,7 @@ public final class FireTrailChallenge extends Challenge {
     public static void tick(MinecraftServer server) {
         var state = CurseCycleState.getServerState(server);
         var t = TRAILS.get(server);
-        if (t != null && (t.state != state || t.activation != state.getActivationSerial())) {
+        if (t != null && (t.state != state || t.activation != state.getChallengeGeneration(ID))) {
             clear(server); t = null;
         }
         if (t == null) {
@@ -179,6 +179,7 @@ public final class FireTrailChallenge extends Challenge {
         var t = TRAILS.remove(server);
         if (t != null) remove(t, (site, fire) -> true);
     }
+    @Override public void onStopWorld(MinecraftServer server) { clear(server); }
     @Override public void setEnabled(boolean enabled) {
         super.setEnabled(enabled);
         if (!enabled) for (var server : List.copyOf(TRAILS.keySet())) clear(server);

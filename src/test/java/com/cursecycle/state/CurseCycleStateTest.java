@@ -32,6 +32,42 @@ class CurseCycleStateTest {
         assertTrue(state.findPersonalActiveChallengeIds(uuid).isEmpty());
         assertEquals(List.of("no_sprint"), restored.findPersonalActiveChallengeIds(uuid));
     }
+
+    @Test
+    void challengeGenerationsAreIndependentMonotonicAndPersisted() {
+        var state = new CurseCycleState();
+        long firstA = state.beginChallengeActivation("no_sprint");
+        long firstB = state.beginChallengeActivation("no_jumping");
+        assertEquals(1, firstA);
+        assertEquals(1, firstB);
+
+        long secondA = state.beginChallengeActivation("no_sprint");
+        assertTrue(secondA > firstA);
+        assertEquals(secondA, state.getChallengeGeneration("no_sprint"));
+        assertEquals(firstB, state.getChallengeGeneration("no_jumping"));
+
+        state.endChallenge("no_sprint");
+        long thirdA = state.beginChallengeActivation("no_sprint");
+        assertTrue(thirdA > secondA);
+
+        var restored = CurseCycleState.createFromNbt(state.writeNbt(new NbtCompound(), null), null);
+        assertEquals(thirdA, restored.getChallengeGeneration("no_sprint"));
+        assertEquals(firstB, restored.getChallengeGeneration("no_jumping"));
+    }
+
+    @Test
+    void legacyActiveIdsUseTheClassicActivationSerialAsTheirInitialGeneration() {
+        var tag = new NbtCompound();
+        tag.putLong("activationSerial", 17);
+        var active = new net.minecraft.nbt.NbtList();
+        active.add(net.minecraft.nbt.NbtString.of("no_sprint"));
+        active.add(net.minecraft.nbt.NbtString.of("no_jumping"));
+        tag.put("activeChallengeIds", active);
+
+        var restored = CurseCycleState.createFromNbt(tag, null);
+        assertEquals(17, restored.getChallengeGeneration("no_sprint"));
+        assertEquals(17, restored.getChallengeGeneration("no_jumping"));
+    }
     @Test
     void manualSchedulePersistsWithoutClearingHistoryOrBagAndLegacyNbtKeepsZeroOrigin() {
         var state = new CurseCycleState();

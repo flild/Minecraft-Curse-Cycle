@@ -30,6 +30,10 @@ public final class VisualProbe implements ClientModInitializer {
     private int checks;
 
     @Override public void onInitializeClient() {
+        if (Boolean.getBoolean("cursecycle.overlayProbe")) {
+            initializeOverlayProbe();
+            return;
+        }
         if (Boolean.getBoolean("cursecycle.hudScaleProbe")) {
             initializeHudScaleProbe();
             return;
@@ -135,6 +139,80 @@ public final class VisualProbe implements ClientModInitializer {
                 System.out.println("CURSECYCLE_VISUAL_PROBE_FAILED");
                 client.scheduleStop();
                 throw new RuntimeException(failure);
+            }
+        });
+    }
+
+    private void initializeOverlayProbe() {
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            try {
+                if (!started) {
+                    if (client.getOverlay() != null || client.currentScreen == null) return;
+                    started = true;
+                    GLFW.glfwHideWindow(client.getWindow().getHandle());
+                    resize(client, 854, 480, 2);
+                    var ids = com.cursecycle.challenge.ChallengeRegistry.getAll().stream()
+                            .map(com.cursecycle.challenge.Challenge::getId).toList();
+                    ClientDataHolder.updateState(30, 7600, ids, "no_sprint", ids, "forward",
+                            new com.cursecycle.network.CurseCycleSyncPayload.CycleStatus(true, ids.size(), 1000, false, false));
+                    showOverlayHud(client);
+                }
+                ticks++;
+                switch (ticks) {
+                    case 5 -> capture(client, "overlay-hud-many-small");
+                    case 10 -> {
+                        ClientDataHolder.updateState(30, 0, List.of("no_jumping", "auto_jump"), "",
+                                List.of(DOUBLE, "no_jumping", "auto_jump"), "",
+                                new com.cursecycle.network.CurseCycleSyncPayload.CycleStatus(true, 2, 1, false, true));
+                        showOverlayHud(client);
+                    }
+                    case 15 -> capture(client, "overlay-hud-no-candidates");
+                    case 20 -> { client.setScreen(new MainMenuScreen()); press(client, "text.cursecycle.menu.tab.active"); }
+                    case 25 -> capture(client, "overlay-journal-active-small");
+                    case 30 -> press(client, "text.cursecycle.menu.tab.next");
+                    case 35 -> {
+                        capture(client, "overlay-journal-next-small");
+                        client.currentScreen.mouseScrolled(200, 120, 0, -20);
+                    }
+                    case 40 -> capture(client, "overlay-journal-next-scrolled-small");
+                    case 45 -> press(client, "text.cursecycle.menu.tab.history");
+                    case 50 -> capture(client, "overlay-journal-history-small");
+                    case 55 -> {
+                        CurseCycleMod.getConfig().enableWheelAnimation = true;
+                        client.setScreen(new WheelScreen(List.of("no_sprint", "no_jumping"), "no_sprint", true));
+                    }
+                    case 60 -> capture(client, "overlay-wheel-spinning-small");
+                    case 160 -> {
+                        check(client.currentScreen.getNarratedTitle().getString().contains("Overlay"), "wheel narration identifies Overlay");
+                        capture(client, "overlay-wheel-result-small");
+                    }
+                    case 165 -> {
+                        ClientDataHolder.updateState(30, 7600, List.of("heartbeat", "blocked_direction"),
+                                DOUBLE, List.of(DOUBLE), "forward");
+                        showOverlayHud(client);
+                    }
+                    case 170 -> {
+                        capture(client, "classic-hud-regression-small");
+                        check(!ClientDataHolder.isOverlayMode(), "Classic sync restores Classic display");
+                        System.out.println("CURSECYCLE_OVERLAY_PROBE_PASSED checks=" + checks);
+                        client.scheduleStop();
+                    }
+                }
+            } catch (Throwable failure) {
+                failure.printStackTrace();
+                System.out.println("CURSECYCLE_OVERLAY_PROBE_FAILED");
+                client.scheduleStop();
+                throw new RuntimeException(failure);
+            }
+        });
+    }
+
+    private void showOverlayHud(MinecraftClient client) {
+        client.setScreen(new Screen(Text.literal("Cycle HUD fixture")) {
+            @Override public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+                context.fill(0, 0, width, height, 0xFF25252E);
+                CurseCycleHudOverlay.render(context, new CurseCycleConfig(), ClientDataHolder.getTicksUntilNext(),
+                        ClientDataHolder.getActiveChallengeIds(), ClientDataHolder.getNextChallengeId());
             }
         });
     }

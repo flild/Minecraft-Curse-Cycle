@@ -37,7 +37,7 @@ public final class CraftingTaxChallenge extends Challenge {
     public static boolean canPay(PlayerEntity player) {
         if (!ChallengeActivity.active(player, ID) || player.experienceLevel >= 1) return true;
         var server = player.getServer();
-        long activation = CurseCycleState.getServerState(server).getActivationSerial();
+        long activation = CurseCycleState.getServerState(server).getChallengeGeneration(ID);
         var notices = NOTICES.computeIfAbsent(server, ignored -> new HashMap<>());
         var previous = notices.get(player.getUuid());
         int tick = server.getTicks();

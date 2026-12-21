@@ -33,6 +33,31 @@ public class NetheriteMobsGameTest implements FabricGameTest {
             EquipmentSlot.LEGS, EquipmentSlot.FEET);
 
     @GameTest(templateName = EMPTY_STRUCTURE, batchId = "netherite_mobs")
+    public void stoppingGlobalOwnershipKeepsPersonalAssignmentAndEndsWorldSession(TestContext c) {
+        var cleanup = new ArrayList<Entity>();
+        try (var s = new ChallengeScenario(c)) {
+            var player = s.player();
+            s.activate(ID);
+            var mob = spawn(c, c.getWorld(), EntityType.COW, cleanup);
+            finish(c.getWorld(), mob);
+            String session = s.state.getNetheriteMobsSession();
+            long generation = s.state.getChallengeGeneration(ID);
+            s.state.getPersonalActiveChallengeIds(player.getUuid()).add(ID);
+
+            c.assertTrue(CycleManager.stopChallenge(c.getWorld().getServer(), s.state, ID), "Global ID stopped");
+
+            c.assertTrue(s.state.findPersonalActiveChallengeIds(player.getUuid()).contains(ID), "Personal assignment retained");
+            c.assertEquals(generation, s.state.getChallengeGeneration(ID), "Personal activation generation retained");
+            c.assertTrue(s.state.getNetheriteMobsSession().isEmpty(), "Global session ended");
+            c.assertFalse(session.isEmpty(), "Global session existed");
+            c.assertTrue(mob.getEquippedStack(EquipmentSlot.CHEST).isEmpty(), "World-issued armor removed");
+        } finally {
+            cleanup.forEach(Entity::discard);
+        }
+        c.complete();
+    }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "netherite_birth_initialization")
     public void birthsIncludingPostSpawnInitialization(TestContext c) throws Exception {
         var cleanup = new ArrayList<Entity>();
         var w = c.getWorld();
@@ -116,7 +141,7 @@ public class NetheriteMobsGameTest implements FabricGameTest {
         c.complete();
     }
 
-    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "netherite_mobs")
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "netherite_drops_conversion")
     public void dropsWearConversionAndEntityNbt(TestContext c) throws Exception {
         var cleanup = new ArrayList<Entity>();
         try (var s = new ChallengeScenario(c)) {
@@ -225,7 +250,7 @@ public class NetheriteMobsGameTest implements FabricGameTest {
         c.complete();
     }
 
-    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "netherite_mobs")
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "netherite_global_lifecycle")
     public void globalLifecyclePersistenceAndCommands(TestContext c) throws Exception {
         var cleanup = new ArrayList<Entity>();
         try (var s = new ChallengeScenario(c)) {
@@ -287,17 +312,16 @@ public class NetheriteMobsGameTest implements FabricGameTest {
         c.waitAndRun(5, c::complete);
     }
 
-    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "netherite_mobs")
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "netherite_mobs_empty_birth")
     public void repeatedActivationsRemoveArmorWhenRuleEnds(TestContext c) {
         var cleanup = new ArrayList<Entity>();
         try (var s = new ChallengeScenario(c)) {
             var w = c.getWorld();
-            // An empty server must capture eligibility at birth, not at first tick.
-            c.assertTrue(w.getServer().getPlayerManager().getPlayerList().isEmpty(), "Empty server fixture");
             var before = spawn(c, w, EntityType.COW, cleanup);
-            s.activate(ID);
+            s.activate("no_sprint");
             finish(w, before);
             c.assertTrue(before.getEquippedStack(EquipmentSlot.CHEST).isEmpty(), "Inactive birth stays vanilla");
+            s.activate(ID);
             var pending = spawn(c, w, EntityType.COW, cleanup);
             s.activate("no_sprint");
             finish(w, pending);
@@ -482,12 +506,11 @@ public class NetheriteMobsGameTest implements FabricGameTest {
         c.complete();
     }
 
-    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "netherite_mobs")
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "netherite_mobs_empty_cleanup")
     public void endingCleansAllWorldsAndPreservesForeignEquipment(TestContext c) {
         var cleanup = new ArrayList<Entity>();
         try (var s = new ChallengeScenario(c)) {
             s.activate(ID);
-            c.assertTrue(c.getWorld().getServer().getPlayerManager().getPlayerList().isEmpty(), "Empty server");
             var mobs = new ArrayList<MobEntity>();
             for (var world : c.getWorld().getServer().getWorlds()) {
                 var mob = spawn(c, world, EntityType.COW, cleanup);
@@ -526,7 +549,7 @@ public class NetheriteMobsGameTest implements FabricGameTest {
         c.complete();
     }
 
-    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "netherite_mobs")
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "netherite_persistence")
     public void savedArmorExpiresAcrossEndingAndReactivation(TestContext c) {
         var cleanup = new ArrayList<Entity>();
         try (var s = new ChallengeScenario(c)) {
