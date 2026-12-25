@@ -109,3 +109,4 @@
 - `test compileGametestJava --offline --no-daemon --max-workers=1 --rerun-tasks` — 232/232 JUnit без пропусков; GameTest скомпилированы.
 - `build --offline --no-daemon --max-workers=1` — JAR версии 1.0.6 собран.
 - Проверены лимиты 60 и 1000, совместимый выбор и FIFO, сохранение и чтение NBT, применение настроек и рассылка состояния двум embedded-игрокам. Live probe с двумя отдельными клиентскими JVM по loopback TCP подтвердил отказ гостю, сохранение server-owned Overlay оператором и broadcast snapshot гостю. После остановки host новый JVM загрузил тот же мир и подтвердил active/history, generation и сохранённый блок-маркер.
+- Изменения R002–R006 зафиксированы локальным коммитом `1deaaa948ec837afda8d2efcecc1820762cbd5f6` (`Complete Overlay integration and verification`). На момент закрытия `main` опережает `origin/main` на один коммит; push не выполнялся.
