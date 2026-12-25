@@ -57,7 +57,7 @@ public class SlipperyHandsChallenge extends Challenge {
     @Override
     public void onStart(MinecraftServer server, ServerPlayerEntity player) {
         if (player != null) {
-            player.sendMessage(Text.literal("[Curse-Cycle] Ноги в масле, катимся колбаской")
+            player.sendMessage(Text.literal("[Curse-Cycle] Только фонка не хватает! Под ногами будто сплошной лёд.")
                     .formatted(Formatting.AQUA), false);
         }
     }

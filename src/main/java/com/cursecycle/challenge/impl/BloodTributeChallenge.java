@@ -25,7 +25,7 @@ import java.util.UUID;
 public final class BloodTributeChallenge extends Challenge {
     public static final String ID = "blood_tribute";
     // Баланс испытания: время в секундах, урон в HP (2 HP = одно сердце).
-    public static final int KILL_INTERVAL_SECONDS = 30;
+    public static final int KILL_INTERVAL_SECONDS = 60;
     public static final int WARNING_SECONDS = 5;
     public static final int PENALTY_INTERVAL_SECONDS = 1;
     public static final float PENALTY_DAMAGE_HP = 2F;
