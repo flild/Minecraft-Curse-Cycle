@@ -363,13 +363,18 @@ public class CycleManager {
         long currentCycle = cycleTicks / intervalTicks;
         long ticksInCycle = cycleTicks % intervalTicks;
 
-        if (state.getInitialWheelTicks() >= 0 && state.getNextChallengeId() != null) {
+        if (state.getInitialWheelTicks() >= 0) {
+            // A wheel is a server-side transition. Keep the scheduler paused for its
+            // whole duration, even if a stale save or a client replacement has already
+            // cleared the promised ID.
+            if (state.getNextChallengeId() == null) {
+                state.setInitialWheelTicks(-1);
+                return;
+            }
             state.setInitialWheelTicks(Math.max(0, state.getInitialWheelTicks() - 1));
             if (state.getInitialWheelTicks() == 0
                     && activateOverlayChallenge(server, state, state.getNextChallengeId())) {
-                state.setNextChallengeId(null);
-                state.setLastActivatedCycle(currentCycle);
-                state.setLastSpinCycle(-1);
+                completeOverlayCycle(state, timeOfDay);
                 state.setNoOverlayCandidates(false);
                 syncState(server, state, config);
             } else if (state.getInitialWheelTicks() == 0) {
@@ -394,9 +399,7 @@ public class CycleManager {
                 }
             }
             if (promised != null && activateOverlayChallenge(server, state, promised)) {
-                state.setNextChallengeId(null);
-                state.setLastActivatedCycle(currentCycle);
-                state.setLastSpinCycle(-1);
+                completeOverlayCycle(state, timeOfDay);
                 state.setNoOverlayCandidates(false);
                 syncState(server, state, config);
             } else if (promised == null) {
@@ -417,6 +420,16 @@ public class CycleManager {
                 state.setNoOverlayCandidates(true);
             }
         }
+    }
+
+    /** Rebase Overlay on the actual activation instant so missed intervals are never replayed. */
+    static void completeOverlayCycle(CurseCycleState state, long timeOfDay) {
+        state.restartCycleAt(timeOfDay);
+        state.setLastActivatedCycle(0);
+        // The wheel that just completed belongs to this freshly rebased cycle.
+        // Keeping the marker prevents the notice window from starting another
+        // wheel on the very next server tick.
+        state.setLastSpinCycle(1);
     }
 
     private static void updateOverlayPreparation(MinecraftServer server, CurseCycleState state,
@@ -444,8 +457,7 @@ public class CycleManager {
             String winner = state.getNextChallengeId();
             if (activateOverlayChallenge(server, state, winner)) {
                 state.setNextChallengeId(null);
-                state.beginOverlayCycle();
-                state.setLastActivatedCycle(0);
+                completeOverlayCycle(state, timeOfDay);
                 state.setNoOverlayCandidates(false);
                 syncState(server, state, config);
             } else {
@@ -579,8 +591,7 @@ public class CycleManager {
         if (ids.isEmpty()) return false;
         activateChallengesIndependently(server, state, ids);
         if (state.isInitialPreparationPending()) {
-            state.beginOverlayCycle();
-            state.setLastActivatedCycle(0);
+            completeOverlayCycle(state, server.getOverworld().getTimeOfDay());
         }
         state.setNextChallengeId(null);
         state.setNoOverlayCandidates(false);

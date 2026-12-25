@@ -364,4 +364,29 @@ class CycleManagerTest {
         }
     }
 
+    @Test
+    void overlayScheduleRebasesAfterEachActivationAndWheelCannotReplayIntervals() {
+        state.switchMode(true, 100);
+        state.setInitialPreparationComplete();
+        state.getActiveChallengeIds().add("no_sprint");
+        state.setLastActivatedCycle(0);
+        config.overlayIntervalDays = 0.05; // one real minute at 20 TPS
+        config.overlayNoticeDays = config.overlayIntervalDays / 2;
+
+        long firstSpin = 100 + 600;
+        long boundary = 100 + 1200;
+        var announced = CycleManager.selectUpcomingChallenge(state, config, firstSpin);
+        assertNotNull(announced);
+        state.setInitialWheelTicks(com.cursecycle.roulette.WheelTiming.DURATION_TICKS);
+
+        // Even if the world clock has moved far beyond many nominal periods, a running
+        // wheel remains the only pending transition and its completion starts a fresh interval.
+        CycleManager.completeOverlayCycle(state, boundary + 500_000);
+        assertEquals(boundary + 500_000, state.getCycleOriginTicks());
+        assertEquals(0, state.getLastActivatedCycle());
+        assertEquals(1, state.getLastSpinCycle());
+        assertNull(state.getNextChallengeId());
+        assertEquals(1200, CycleManager.ticksUntilNext(state, config, boundary + 500_000));
+    }
+
 }

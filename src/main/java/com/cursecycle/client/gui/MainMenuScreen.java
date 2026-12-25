@@ -256,9 +256,9 @@ public class MainMenuScreen extends Screen {
         limitDraft = Integer.toString(snapshot.maxActiveChallenges());
         easyChanceDraft = snapshot.overlayEasyChance();
         mediumChanceDraft = snapshot.overlayMediumChance();
-        classicDraft = new String[]{formatDays(snapshot.classicIntervalDays()), formatDays(snapshot.classicNoticeDays()),
+        classicDraft = new String[]{formatDays(snapshot.classicIntervalDays()), "", formatDays(snapshot.classicNoticeDays()), "",
                 Integer.toString(snapshot.classicPreparationSeconds())};
-        overlayDraft = new String[]{formatDays(snapshot.overlayIntervalDays()), formatDays(snapshot.overlayNoticeDays()),
+        overlayDraft = new String[]{formatDays(snapshot.overlayIntervalDays()), "", formatDays(snapshot.overlayNoticeDays()), "",
                 Integer.toString(snapshot.overlayPreparationSeconds())};
         enabledDraft = new LinkedHashSet<>(snapshot.enabledChallengeIds());
     }
@@ -270,18 +270,18 @@ public class MainMenuScreen extends Screen {
     private TimingSettings parsedTiming(String[] draft) {
         if (draft == null) return null;
         try {
-            var settings = new TimingSettings(parseDurationDays(draft[0]),
-                    parseDurationDays(draft[1]),
-                    Integer.parseInt(draft[2]));
+            var settings = new TimingSettings(parseDurationDays(draft[0], draft[1]),
+                    parseDurationDays(draft[2], draft[3]), Integer.parseInt(draft[4]));
             return settings.isValid() ? settings : null;
         } catch (NumberFormatException ignored) { return null; }
     }
 
-    private static double parseDurationDays(String value) {
-        String normalized = value.trim().replace(',', '.').toLowerCase(java.util.Locale.ROOT);
-        if (normalized.endsWith("m")) return Double.parseDouble(normalized.substring(0, normalized.length() - 1)) / 20.0;
-        if (normalized.endsWith("d")) normalized = normalized.substring(0, normalized.length() - 1);
-        return Double.parseDouble(normalized);
+    private static double parseDurationDays(String daysValue, String minutesValue) {
+        String days = daysValue.trim().replace(',', '.');
+        String minutes = minutesValue.trim().replace(',', '.');
+        if (!days.isEmpty() && !minutes.isEmpty()) throw new NumberFormatException("Choose one duration unit");
+        if (!minutes.isEmpty()) return Double.parseDouble(minutes) / 20.0;
+        return Double.parseDouble(days);
     }
 
     private int parsedLimit() {
@@ -322,9 +322,7 @@ public class MainMenuScreen extends Screen {
         contentHeight = buildTimingFields("overlay", overlayDraft, snapshot, contentHeight);
         if (snapshot != null) {
             chanceSliderRow = contentHeight;
-            paragraph(Text.translatable("text.cursecycle.menu.setting.overlay_chances",
-                    easyChanceDraft, mediumChanceDraft, 100 - easyChanceDraft - mediumChanceDraft), CurseStyle.TEXT);
-            contentHeight += 25;
+            contentHeight += 34;
         }
         paragraph("setting.toggles", CurseStyle.BRONZE);
         paragraph("setting.toggles_help", CurseStyle.MUTED);
@@ -407,29 +405,60 @@ public class MainMenuScreen extends Screen {
     }
 
     private int buildTimingFields(String prefix, String[] draft, CurseCycleSettingsPayload snapshot, int start) {
-        String[] labels = {"interval", "notice", "preparation"};
-        int controlsX = left + panelWidth - 112;
-        for (int i = 0; i < labels.length; i++) {
-            int row = start;
-            var lines = textRenderer.wrapLines(Text.translatable("text.cursecycle.menu.setting." + prefix + "_" + labels[i]), panelWidth - 146);
-            paragraphs.add(new Paragraph(lines, row + 5, CurseStyle.TEXT));
-            int index = i;
-            var field = new TextFieldWidget(textRenderer, controlsX, bodyTop + row, 96, 20,
-                    Text.translatable("text.cursecycle.menu.setting." + prefix + "_" + labels[i]));
-            field.setMaxLength(index < 2 ? 24 : 10);
-            field.setText(draft == null ? "" : draft[i]);
-            field.setTextPredicate(value -> index < 2 ? value.matches("[0-9]*([.,][0-9]*)?[mMdD]?")
-                    : value.chars().allMatch(Character::isDigit));
-            field.setChangedListener(value -> {
-                if (draft != null) draft[index] = value;
-                saveStatus = "";
-                updateApplyButton();
-            });
-            field.setEditable(snapshot != null && snapshot.editable() && !saving);
-            addSettingControl(field, row);
-            start += Math.max(25, lines.size() * 11 + 10);
-        }
+        start = buildDurationFields(prefix, "interval", draft, 0, snapshot, start);
+        start = buildDurationFields(prefix, "notice", draft, 2, snapshot, start);
+        int row = start;
+        var lines = textRenderer.wrapLines(Text.translatable("text.cursecycle.menu.setting." + prefix + "_preparation"), panelWidth - 146);
+        paragraphs.add(new Paragraph(lines, row + 5, CurseStyle.TEXT));
+        var preparation = new TextFieldWidget(textRenderer, left + panelWidth - 112, bodyTop + row, 96, 20,
+                Text.translatable("text.cursecycle.menu.setting." + prefix + "_preparation"));
+        preparation.setMaxLength(10);
+        preparation.setText(draft == null ? "" : draft[4]);
+        preparation.setTextPredicate(value -> value.chars().allMatch(Character::isDigit));
+        preparation.setChangedListener(value -> { if (draft != null) draft[4] = value; saveStatus = ""; updateApplyButton(); });
+        preparation.setEditable(snapshot != null && snapshot.editable() && !saving);
+        addSettingControl(preparation, row);
+        start += Math.max(25, lines.size() * 11 + 10);
         return start;
+    }
+
+    private int buildDurationFields(String prefix, String label, String[] draft, int index,
+                                    CurseCycleSettingsPayload snapshot, int row) {
+        var lines = textRenderer.wrapLines(Text.translatable("text.cursecycle.menu.setting." + prefix + "_" + label),
+                panelWidth - 146);
+        paragraphs.add(new Paragraph(lines, row + 5, CurseStyle.TEXT));
+        int x = left + panelWidth - 112;
+        int gap = 4;
+        int fieldWidth = 46;
+        var days = durationField(prefix + "_" + label + "_days", x, bodyTop + row, fieldWidth,
+                draft[index], "[0-9]*([.,][0-9]*)?");
+        var minutes = durationField(prefix + "_" + label + "_minutes", x + fieldWidth + gap,
+                bodyTop + row, fieldWidth, draft[index + 1], "[0-9]*([.,][0-9]*)?");
+        days.setChangedListener(value -> {
+            if (draft != null) { draft[index] = value; if (!value.isEmpty()) { draft[index + 1] = ""; minutes.setText(""); } }
+            saveStatus = ""; updateApplyButton();
+        });
+        minutes.setChangedListener(value -> {
+            if (draft != null) { draft[index + 1] = value; if (!value.isEmpty()) { draft[index] = ""; days.setText(""); } }
+            saveStatus = ""; updateApplyButton();
+        });
+        days.setEditable(snapshot != null && snapshot.editable() && !saving);
+        minutes.setEditable(snapshot != null && snapshot.editable() && !saving);
+        addSettingControl(days, row);
+        addSettingControl(minutes, row);
+        return row + Math.max(25, lines.size() * 11 + 10);
+    }
+
+    private TextFieldWidget durationField(String label, int x, int y, int width, String value, String predicate) {
+        var field = new TextFieldWidget(textRenderer, x, y, width, 20,
+                Text.translatable("text.cursecycle.menu.setting." + label));
+        field.setMaxLength(16);
+        field.setText(value);
+        field.setPlaceholder(Text.translatable(label.endsWith("_days")
+                ? "text.cursecycle.menu.setting.days_placeholder"
+                : "text.cursecycle.menu.setting.minutes_placeholder"));
+        field.setTextPredicate(text -> text.matches(predicate));
+        return field;
     }
 
     private void settingLabel(String key, int row) {
@@ -576,6 +605,14 @@ public class MainMenuScreen extends Screen {
     private int sliderY() { return bodyTop + chanceSliderRow - scroll + 22; }
 
     private void renderChanceSlider(DrawContext context) {
+        int textY = bodyTop + chanceSliderRow - scroll;
+        Text chances = Text.translatable("text.cursecycle.menu.setting.overlay_chances",
+                easyChanceDraft, mediumChanceDraft, 100 - easyChanceDraft - mediumChanceDraft);
+        for (var line : textRenderer.wrapLines(chances, panelWidth - 36)) {
+            if (textY >= bodyTop && textY + 9 <= bodyBottom)
+                context.drawTextWithShadow(textRenderer, line, left + 14, textY, CurseStyle.TEXT);
+            textY += 11;
+        }
         int y = sliderY();
         if (y < bodyTop || y + 7 > bodyBottom) return;
         int x = sliderX();
