@@ -29,12 +29,11 @@ public class HotbarShuffleChallenge extends Challenge {
     private record Timer(long activation, Clock clock) {}
 
     // Технические нюансы; не включать в описание для игрока.
-    // Девять слотов перемешиваются независимо у каждого игрока. Стеки не делятся и не объединяются; выбранный
-    // номер слота сохраняется. Основной инвентарь, броня, вторая рука и предмет на курсоре не меняются.
+    // Основные 36 слотов и вторая рука перемешиваются одним набором. Броня и предмет на курсоре не меняются.
     public HotbarShuffleChallenge() {
         super(ID, "Курчу верчу запутать хочу",
-                "Каждые 5 секунд хотбар перемешивается.",
-                "Предметы на панели быстрого доступа меняются местами каждые пять секунд.",
+                "Каждые 5 секунд инвентарь и предмет во второй руке перемешиваются.",
+                "Предметы основного инвентаря и второй руки меняются местами каждые пять секунд.",
                 ChallengeDifficulty.MEDIUM, ChallengeScope.GLOBAL);
     }
 
@@ -67,18 +66,23 @@ public class HotbarShuffleChallenge extends Challenge {
 
     private void shuffle(ServerPlayerEntity player) {
         var inventory = player.getInventory();
-        var before = new ArrayList<ItemStack>(PlayerInventory.getHotbarSize());
-        for (int i = 0; i < PlayerInventory.getHotbarSize(); i++) before.add(inventory.getStack(i));
+        var slots = new ArrayList<Integer>(PlayerInventory.MAIN_SIZE + 1);
+        for (int i = 0; i < PlayerInventory.MAIN_SIZE; i++) slots.add(i);
+        slots.add(PlayerInventory.OFF_HAND_SLOT);
+        var before = new ArrayList<ItemStack>(slots.size());
+        for (int slot : slots) before.add(inventory.getStack(slot));
         var after = shuffled(before, ItemStack::areEqual, player.getRandom()::nextInt);
         if (after == before) return;
 
-        if (player.isUsingItem() && player.getActiveHand() == Hand.MAIN_HAND
-                && !ItemStack.areEqual(before.get(inventory.selectedSlot), after.get(inventory.selectedSlot))) {
+        int usedSlot = player.getActiveHand() == Hand.MAIN_HAND
+                ? inventory.selectedSlot : PlayerInventory.OFF_HAND_SLOT;
+        int usedIndex = slots.indexOf(usedSlot);
+        if (player.isUsingItem() && !ItemStack.areEqual(before.get(usedIndex), after.get(usedIndex))) {
             // Cancel without onStoppedUsing: releasing a bow/crossbow here could consume ammunition.
             player.clearActiveItem();
         }
         // END_SERVER_TICK and slot-click handling run on the same server thread. No intermediate sync.
-        for (int i = 0; i < after.size(); i++) inventory.setStack(i, after.get(i));
+        for (int i = 0; i < after.size(); i++) inventory.setStack(slots.get(i), after.get(i));
         inventory.markDirty();
         player.currentScreenHandler.sendContentUpdates();
     }

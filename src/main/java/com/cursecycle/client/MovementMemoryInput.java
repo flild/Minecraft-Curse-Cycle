@@ -98,7 +98,7 @@ public final class MovementMemoryInput {
         return input == current.input && !current.isRemoved()
                 && affects(ClientDataHolder.isSynced(), ClientDataHolder.getActiveChallengeIds(), currentMode,
                 current.isAlive(), client.currentScreen != null, current.isTouchingWater() || current.isInLava(),
-                current.isClimbing(), current.isFallFlying() || current.getAbilities().flying, current.hasVehicle());
+                current.isClimbing(), current.getAbilities().flying, current.hasVehicle());
     }
 
     public static void apply(Input input, boolean slowDown, float factor) {

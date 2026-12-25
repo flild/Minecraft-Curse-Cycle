@@ -56,7 +56,7 @@ public final class MovementMemoryChallenge extends Challenge {
 
     public static boolean eligible(ServerPlayerEntity player) {
         return ChallengeActivity.active(player, ID) && !player.isTouchingWater() && !player.isInLava()
-                && !player.isClimbing() && !player.isFallFlying() && !player.getAbilities().flying
+                && !player.isClimbing() && !player.getAbilities().flying
                 && !player.hasVehicle() && player.currentScreenHandler == player.playerScreenHandler;
     }
 

@@ -95,7 +95,7 @@ public class WheelScreen extends Screen {
         if (finished) return;
         finished = true;
         ClientDataHolder.finishWheel(wheel);
-        announceResult(winnerId, overlayMode);
+        if (!overlayMode) announceResult(winnerId, false);
     }
 
     @Override public void removed() {

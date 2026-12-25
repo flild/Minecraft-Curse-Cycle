@@ -30,6 +30,8 @@ public class CurseCycleConfig {
     public double overlayIntervalDays = 5;
     public double overlayNoticeDays = 1;
     public int overlayPreparationSeconds = 60;
+    public int overlayEasyChance = 50;
+    public int overlayMediumChance = 30;
     public boolean allowDuplicatesInHistory = true;
     public boolean enableWheelAnimation = true;
     public boolean enableHudOverlay = true;
@@ -110,6 +112,8 @@ public class CurseCycleConfig {
         if (!Double.isFinite(overlayNoticeDays)) overlayNoticeDays = 1;
         overlayNoticeDays = Math.clamp(overlayNoticeDays, 0, overlayIntervalDays);
         overlayPreparationSeconds = Math.max(0, overlayPreparationSeconds);
+        overlayEasyChance = Math.clamp(overlayEasyChance, 0, 100);
+        overlayMediumChance = Math.clamp(overlayMediumChance, 0, 100 - overlayEasyChance);
         hudScalePercent = Math.clamp(hudScalePercent, 50, 100);
         hudPositionX = Math.max(0, hudPositionX);
         hudPositionY = Math.max(0, hudPositionY);

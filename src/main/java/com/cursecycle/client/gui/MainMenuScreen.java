@@ -37,7 +37,7 @@ public class MainMenuScreen extends Screen {
             new SafeFloor(new ItemStack(Items.WHITE_WOOL), "wool"),
             new SafeFloor(new ItemStack(Items.WHITE_CARPET), "carpets"),
             new SafeFloor(new ItemStack(Items.HAY_BLOCK), "hay"));
-    private int activeTab;
+    private int activeTab = ACTIVE;
     private int historyPage;
     private int scroll;
     private int modalScroll;
@@ -50,6 +50,9 @@ public class MainMenuScreen extends Screen {
     private final List<SettingControl> settingControls = new ArrayList<>();
     private String[] classicDraft, overlayDraft;
     private String limitDraft;
+    private int easyChanceDraft, mediumChanceDraft;
+    private int chanceSliderRow = -1;
+    private boolean draggingEasy, draggingMedium;
     private CurseCycleSettingsPayload baseline;
     private boolean overlayDraftMode;
     private Set<String> enabledDraft = new LinkedHashSet<>();
@@ -251,6 +254,8 @@ public class MainMenuScreen extends Screen {
         baseline = snapshot;
         overlayDraftMode = snapshot.overlayMode();
         limitDraft = Integer.toString(snapshot.maxActiveChallenges());
+        easyChanceDraft = snapshot.overlayEasyChance();
+        mediumChanceDraft = snapshot.overlayMediumChance();
         classicDraft = new String[]{formatDays(snapshot.classicIntervalDays()), formatDays(snapshot.classicNoticeDays()),
                 Integer.toString(snapshot.classicPreparationSeconds())};
         overlayDraft = new String[]{formatDays(snapshot.overlayIntervalDays()), formatDays(snapshot.overlayNoticeDays()),
@@ -265,11 +270,18 @@ public class MainMenuScreen extends Screen {
     private TimingSettings parsedTiming(String[] draft) {
         if (draft == null) return null;
         try {
-            var settings = new TimingSettings(Double.parseDouble(draft[0].replace(',', '.')),
-                    Double.parseDouble(draft[1].replace(',', '.')),
+            var settings = new TimingSettings(parseDurationDays(draft[0]),
+                    parseDurationDays(draft[1]),
                     Integer.parseInt(draft[2]));
             return settings.isValid() ? settings : null;
         } catch (NumberFormatException ignored) { return null; }
+    }
+
+    private static double parseDurationDays(String value) {
+        String normalized = value.trim().replace(',', '.').toLowerCase(java.util.Locale.ROOT);
+        if (normalized.endsWith("m")) return Double.parseDouble(normalized.substring(0, normalized.length() - 1)) / 20.0;
+        if (normalized.endsWith("d")) normalized = normalized.substring(0, normalized.length() - 1);
+        return Double.parseDouble(normalized);
     }
 
     private int parsedLimit() {
@@ -308,6 +320,12 @@ public class MainMenuScreen extends Screen {
         contentHeight = buildTimingFields("classic", classicDraft, snapshot, contentHeight);
         paragraph("setting.overlay", CurseStyle.BRONZE);
         contentHeight = buildTimingFields("overlay", overlayDraft, snapshot, contentHeight);
+        if (snapshot != null) {
+            chanceSliderRow = contentHeight;
+            paragraph(Text.translatable("text.cursecycle.menu.setting.overlay_chances",
+                    easyChanceDraft, mediumChanceDraft, 100 - easyChanceDraft - mediumChanceDraft), CurseStyle.TEXT);
+            contentHeight += 25;
+        }
         paragraph("setting.toggles", CurseStyle.BRONZE);
         paragraph("setting.toggles_help", CurseStyle.MUTED);
         for (var challenge : ChallengeRegistry.getAll()) {
@@ -381,6 +399,7 @@ public class MainMenuScreen extends Screen {
                     ClientPlayNetworking.send(new CurseCycleSettingsRequestPayload(true, overlayDraftMode, max,
                             classic.intervalDays(), classic.noticeDays(), classic.preparationSeconds(),
                             overlay.intervalDays(), overlay.noticeDays(), overlay.preparationSeconds(),
+                            easyChanceDraft, mediumChanceDraft,
                             List.copyOf(enabledDraft)));
                     clearAndInit();
                 }));
@@ -399,7 +418,7 @@ public class MainMenuScreen extends Screen {
                     Text.translatable("text.cursecycle.menu.setting." + prefix + "_" + labels[i]));
             field.setMaxLength(index < 2 ? 24 : 10);
             field.setText(draft == null ? "" : draft[i]);
-            field.setTextPredicate(value -> index < 2 ? value.matches("[0-9]*([.,][0-9]*)?")
+            field.setTextPredicate(value -> index < 2 ? value.matches("[0-9]*([.,][0-9]*)?[mMdD]?")
                     : value.chars().allMatch(Character::isDigit));
             field.setChangedListener(value -> {
                 if (draft != null) draft[index] = value;
@@ -442,7 +461,8 @@ public class MainMenuScreen extends Screen {
         var snapshot = ClientCurseCycleSettings.get();
         applyButton.active = !saving && snapshot != null && snapshot.editable()
                 && parsedTiming(classicDraft) != null && parsedTiming(overlayDraft) != null
-                && parsedLimit() > 0 && supportsSettings();
+                && parsedLimit() > 0 && easyChanceDraft >= 0 && mediumChanceDraft >= 0
+                && easyChanceDraft + mediumChanceDraft <= 100 && supportsSettings();
     }
 
     private boolean draftsMatch(CurseCycleSettingsPayload snapshot) {
@@ -456,6 +476,8 @@ public class MainMenuScreen extends Screen {
                 && overlay.intervalDays() == snapshot.overlayIntervalDays()
                 && overlay.noticeDays() == snapshot.overlayNoticeDays()
                 && overlay.preparationSeconds() == snapshot.overlayPreparationSeconds()
+                && easyChanceDraft == snapshot.overlayEasyChance()
+                && mediumChanceDraft == snapshot.overlayMediumChance()
                 && enabledDraft.equals(new LinkedHashSet<>(snapshot.enabledChallengeIds()));
     }
 
@@ -538,6 +560,7 @@ public class MainMenuScreen extends Screen {
                         left + 156, top + panelHeight - 21, CurseStyle.MUTED);
             }
         }
+        if (activeTab == SETTINGS && chanceSliderRow >= 0) renderChanceSlider(context);
         super.render(context, mouseX, mouseY, delta);
         if (modal == null && (activeTab == HOME || activeTab == COMMANDS || activeTab == DEBUG) && contentHeight > bodyBottom - bodyTop)
             context.drawTextWithShadow(textRenderer, Text.translatable("text.cursecycle.menu.scroll_hint"),
@@ -546,6 +569,38 @@ public class MainMenuScreen extends Screen {
             context.drawTextWithShadow(textRenderer, CurseStyle.trim(textRenderer,
                     Text.translatable("text.cursecycle.menu.setting." + saveStatus).getString(), panelWidth - 234),
                     left + 141, top + panelHeight - 21, CurseStyle.MUTED);
+    }
+
+    private int sliderX() { return left + 18; }
+    private int sliderWidth() { return panelWidth - 36; }
+    private int sliderY() { return bodyTop + chanceSliderRow - scroll + 22; }
+
+    private void renderChanceSlider(DrawContext context) {
+        int y = sliderY();
+        if (y < bodyTop || y + 7 > bodyBottom) return;
+        int x = sliderX();
+        int width = sliderWidth();
+        int easy = x + width * easyChanceDraft / 100;
+        int medium = x + width * (easyChanceDraft + mediumChanceDraft) / 100;
+        context.fill(x, y, x + width, y + 3, CurseStyle.EDGE);
+        context.fill(x, y, easy, y + 3, 0xFF67B56B);
+        context.fill(easy, y, medium, y + 3, 0xFFD2A84A);
+        context.fill(medium, y, x + width, y + 3, 0xFFB85151);
+        context.fill(easy - 3, y - 4, easy + 4, y + 7, 0xFFE4E0D9);
+        context.fill(medium - 3, y - 4, medium + 4, y + 7, 0xFFE4E0D9);
+    }
+
+    private void updateChanceSlider(double mouseX) {
+        int value = Math.clamp((int) Math.round((mouseX - sliderX()) * 100.0 / sliderWidth()), 0, 100);
+        if (draggingEasy) {
+            int mediumEnd = easyChanceDraft + mediumChanceDraft;
+            easyChanceDraft = Math.min(value, mediumEnd);
+            mediumChanceDraft = mediumEnd - easyChanceDraft;
+        } else if (draggingMedium) {
+            mediumChanceDraft = Math.clamp(value - easyChanceDraft, 0, 100 - easyChanceDraft);
+        }
+        saveStatus = "";
+        updateApplyButton();
     }
 
     private void renderEntry(DrawContext context, Entry entry, int mouseX, int mouseY) {
@@ -640,6 +695,16 @@ public class MainMenuScreen extends Screen {
     }
 
     @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (activeTab == SETTINGS && button == 0 && chanceSliderRow >= 0
+                && mouseY >= sliderY() - 7 && mouseY <= sliderY() + 10
+                && mouseX >= sliderX() && mouseX <= sliderX() + sliderWidth()) {
+            int easyX = sliderX() + sliderWidth() * easyChanceDraft / 100;
+            int mediumX = sliderX() + sliderWidth() * (easyChanceDraft + mediumChanceDraft) / 100;
+            draggingEasy = Math.abs(mouseX - easyX) <= Math.abs(mouseX - mediumX);
+            draggingMedium = !draggingEasy;
+            updateChanceSlider(mouseX);
+            return true;
+        }
         if (modal == null && button == 0 && mouseY >= bodyTop && mouseY < bodyBottom) {
             for (Entry entry : entries) {
                 int y = bodyTop + entry.offset - scroll;
@@ -650,6 +715,20 @@ public class MainMenuScreen extends Screen {
             }
         }
         return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
+        if (button == 0 && (draggingEasy || draggingMedium)) {
+            updateChanceSlider(mouseX);
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
+    }
+
+    @Override public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        draggingEasy = false;
+        draggingMedium = false;
+        return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {

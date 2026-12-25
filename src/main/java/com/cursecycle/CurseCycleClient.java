@@ -82,7 +82,7 @@ public class CurseCycleClient implements ClientModInitializer {
                     client.setScreen(new MainMenuScreen());
                     if (ClientPlayNetworking.canSend(com.cursecycle.network.CurseCycleSettingsRequestPayload.ID))
                         ClientPlayNetworking.send(new com.cursecycle.network.CurseCycleSettingsRequestPayload(
-                                false, false, 1, 0, 0, 0, 0, 0, 0, java.util.List.of()));
+                                false, false, 1, 0, 0, 0, 0, 0, 0, 50, 30, java.util.List.of()));
                 }
             }
 
@@ -135,7 +135,7 @@ public class CurseCycleClient implements ClientModInitializer {
             context.client().execute(() -> {
                 if (!CurseCycleMod.getConfig().enableWheelAnimation) {
                     if (context.client().currentScreen instanceof WheelScreen) context.client().setScreen(null);
-                    WheelScreen.announceResult(payload.winnerId(), payload.overlayMode());
+                    if (!payload.overlayMode()) WheelScreen.announceResult(payload.winnerId(), false);
                     return;
                 }
                 context.client().setScreen(new WheelScreen(payload.candidateIds(), payload.winnerId(), payload.overlayMode()));

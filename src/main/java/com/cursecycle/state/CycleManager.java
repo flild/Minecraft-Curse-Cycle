@@ -385,6 +385,10 @@ public class CycleManager {
                 promised = result == null ? null : result.getEncodedWinnerId();
                 if (result != null) {
                     state.setInitialWheelTicks(WheelTiming.DURATION_TICKS);
+                    // A time jump can cross many intervals at once. Claim the current
+                    // interval when its wheel starts so the scheduler cannot replay the
+                    // missed intervals while that wheel is in progress.
+                    state.setLastActivatedCycle(currentCycle);
                     announce.accept(result);
                     return;
                 }

@@ -147,6 +147,21 @@ class CurseCycleConfigTest {
     }
 
     @Test
+    void overlayDifficultyChancesStayWithinOneHundredPercent() {
+        var config = new CurseCycleConfig();
+        config.overlayEasyChance = 85;
+        config.overlayMediumChance = 40;
+        config.validate();
+        assertEquals(85, config.overlayEasyChance);
+        assertEquals(15, config.overlayMediumChance);
+        config.overlayEasyChance = -10;
+        config.overlayMediumChance = 140;
+        config.validate();
+        assertEquals(0, config.overlayEasyChance);
+        assertEquals(100, config.overlayMediumChance);
+    }
+
+    @Test
     void overlayLimitsAcceptSixtyAndOneThousandWithoutRegistryClamping() {
         var config = new CurseCycleConfig();
         for (int limit : new int[]{60, 1000}) {

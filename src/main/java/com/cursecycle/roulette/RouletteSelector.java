@@ -26,9 +26,33 @@ public class RouletteSelector {
      */
     public static WheelResult selectNextChallenge(CurseCycleConfig config, CurseCycleState state) {
         List<Integer> weights = config.getWeightsForDay(state.getCurrentDay());
-        int targetEasyCount = weights.get(0);
-        int targetMediumCount = weights.get(1);
-        int targetHardCount = weights.get(2);
+        int targetEasyCount = state.isOverlayMode() ? config.overlayEasyChance : weights.get(0);
+        int targetMediumCount = state.isOverlayMode() ? config.overlayMediumChance : weights.get(1);
+        int targetHardCount = state.isOverlayMode() ? 100 - targetEasyCount - targetMediumCount : weights.get(2);
+        if (state.isOverlayMode()) {
+            int easyChance = targetEasyCount;
+            int mediumChance = targetMediumCount;
+            int hardChance = targetHardCount;
+            targetEasyCount = (easyChance * 12 + 50) / 100;
+            targetMediumCount = (mediumChance * 12 + 50) / 100;
+            targetHardCount = (hardChance * 12 + 50) / 100;
+            while (targetEasyCount + targetMediumCount + targetHardCount < 12) {
+                if (easyChance >= mediumChance && easyChance >= hardChance) targetEasyCount++;
+                else if (mediumChance >= hardChance) targetMediumCount++;
+                else targetHardCount++;
+            }
+            while (targetEasyCount + targetMediumCount + targetHardCount > 12) {
+                if (targetEasyCount >= targetMediumCount && targetEasyCount >= targetHardCount && targetEasyCount > 0)
+                    targetEasyCount--;
+                else if (targetMediumCount >= targetHardCount && targetMediumCount > 0) targetMediumCount--;
+                else targetHardCount--;
+            }
+            if (100 - config.overlayEasyChance - config.overlayMediumChance > 0 && targetHardCount == 0) {
+                targetHardCount = 1;
+                if (targetEasyCount >= targetMediumCount && targetEasyCount > 0) targetEasyCount--;
+                else if (targetMediumCount > 0) targetMediumCount--;
+            }
+        }
 
         List<Challenge> availableEasy = filterEligible(ChallengeRegistry.getEnabledByDifficulty(ChallengeDifficulty.EASY), state);
         List<Challenge> availableMedium = filterEligible(ChallengeRegistry.getEnabledByDifficulty(ChallengeDifficulty.MEDIUM), state);
