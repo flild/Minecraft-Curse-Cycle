@@ -13,7 +13,8 @@ class CurseCycleSettingsPayloadTest {
     @Test
     void serverSettingsPayloadRoundTripsAllFields() {
         var value = new CurseCycleSettingsPayload(true, 1000, 2.5, 0.5, 60,
-                1.25, 0.25, 30, List.of("heavy_body", "test_easy"), true,
+                1.25, 0.25, 30, 50, 20, 20, 10,
+                List.of("heavy_body", "test_easy"), true,
                 CurseCycleSettingsPayload.SAVED);
         var buffer = new RegistryByteBuf(Unpooled.buffer(), DynamicRegistryManager.EMPTY);
         try {
@@ -25,7 +26,7 @@ class CurseCycleSettingsPayloadTest {
     @Test
     void serverSettingsRequestRoundTripsLargeOverlayLimit() {
         var value = new CurseCycleSettingsRequestPayload(true, true, 1000, 5, 1, 60,
-                5, 1, 60, List.of("no_sprint"));
+                5, 1, 60, 40, 30, 20, 10, List.of("no_sprint"));
         var buffer = new RegistryByteBuf(Unpooled.buffer(), DynamicRegistryManager.EMPTY);
         try {
             CurseCycleSettingsRequestPayload.CODEC.encode(buffer, value);

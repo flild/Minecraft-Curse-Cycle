@@ -91,7 +91,7 @@ public final class BlackHoleChallenge extends Challenge {
     public BlackHoleChallenge() {
         super(ID, "Ну и дыра", "Чёрная дыра преследует тебя и поглощает окружение.",
                 "Чёрная дыра медленно преследует тебя. В центре верная смерть и да, дыра умеет телепортироваться.",
-                ChallengeDifficulty.HARD, ChallengeScope.GLOBAL);
+                ChallengeDifficulty.CATASTROPHE, ChallengeScope.GLOBAL);
     }
 
     private static final class Session {

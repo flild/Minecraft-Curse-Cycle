@@ -15,6 +15,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.minecraft.server.command.CommandManager;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.text.MutableText;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 
@@ -74,7 +75,9 @@ public class CurseCycleCommand {
                 Challenge c = ChallengeRegistry.get(id);
                 String name = c != null ? c.getName() : id;
                 Formatting f = c != null ? c.getDifficulty().getColor() : Formatting.WHITE;
-                source.sendFeedback(() -> Text.literal(" - " + name + " (" + id + ")").formatted(f), false);
+                MutableText message = Text.literal(" - " + name + " (" + id + ")");
+                if (c != null) message.append(Text.literal(" - ")).append(c.getDifficulty().getText());
+                source.sendFeedback(() -> message.copy().formatted(f), false);
             }
         }
         return 1;
@@ -91,8 +94,8 @@ public class CurseCycleCommand {
         } else if (nextId == null || nextId.isEmpty()) {
             source.sendFeedback(() -> Text.literal("[Curse-Cycle] Следующее испытание еще не выбрано.").formatted(Formatting.GRAY), false);
         } else {
-            String displayName = ChallengeUtils.getFormattedDisplayName(nextId);
-            source.sendFeedback(() -> Text.literal("[Curse-Cycle] Следующее испытание: " + displayName).formatted(Formatting.AQUA), false);
+            source.sendFeedback(() -> challengeWithDifficulty("[Curse-Cycle] Следующее испытание: ", nextId)
+                    .formatted(Formatting.AQUA), false);
         }
         return 1;
     }
@@ -147,16 +150,18 @@ public class CurseCycleCommand {
             sendOverlayActivationFeedback(source, state, previous);
             return 1;
         }
-        source.sendFeedback(() -> Text.literal("[Curse-Cycle] Испытание активировано: "
-                + ChallengeUtils.getFormattedDisplayName(id) + ". Отсчёт начат заново.")
-                .formatted(Formatting.GREEN), true);
+        source.sendFeedback(() -> challengeWithDifficulty("[Curse-Cycle] Испытание активировано: ", id)
+                .append(Text.literal(". Отсчёт начат заново.")).formatted(Formatting.GREEN), true);
         return 1;
     }
 
     private static void sendOverlayActivationFeedback(ServerCommandSource source, CurseCycleState state,
                                                        List<String> previous) {
-        String added = String.join(", ", state.getActiveChallengeIds().stream()
-                .filter(id -> !previous.contains(id)).map(id -> ChallengeUtils.getFormattedDisplayName(id) + " (" + id + ")").toList());
+        MutableText added = state.getActiveChallengeIds().stream()
+                .filter(id -> !previous.contains(id))
+                .map(id -> challengeWithDifficulty("", id).append(Text.literal(" (" + id + ")")))
+                .reduce((first, next) -> first.append(Text.literal(", ")).append(next))
+                .orElse(Text.empty());
         source.sendFeedback(() -> Text.translatable("text.cursecycle.overlay.manual_added", added,
                 state.getActiveChallengeIds().size(), state.getOverlayLimitForSelection())
                 .formatted(Formatting.GREEN), true);
@@ -167,7 +172,8 @@ public class CurseCycleCommand {
         for (Challenge c : ChallengeRegistry.getAll()) {
             Formatting f = c.getDifficulty().getColor();
             String status = c.isEnabled() ? " [ВКЛ]" : " [ВЫКЛ]";
-            source.sendFeedback(() -> Text.literal(" • " + c.getName() + " (" + c.getId() + ") - " + c.getDifficulty().getDisplayName() + status).formatted(f), false);
+            source.sendFeedback(() -> Text.literal(" • " + c.getName() + " (" + c.getId() + ") - ")
+                    .append(c.getDifficulty().getText()).append(Text.literal(status)).formatted(f), false);
         }
         return 1;
     }
@@ -183,11 +189,17 @@ public class CurseCycleCommand {
         } else {
             source.sendFeedback(() -> Text.literal("[Curse-Cycle] История испытаний:").formatted(Formatting.GOLD), false);
             for (CurseCycleState.HistoryEntry entry : history) {
-                String displayName = ChallengeUtils.getFormattedDisplayName(entry.challengeId);
-                source.sendFeedback(() -> Text.literal(" - День " + entry.day + ": " + displayName), false);
+                source.sendFeedback(() -> challengeWithDifficulty(" - День " + entry.day + ": ", entry.challengeId), false);
             }
         }
         return 1;
+    }
+
+    private static MutableText challengeWithDifficulty(String prefix, String challengeId) {
+        MutableText text = Text.literal(prefix + ChallengeUtils.getFormattedDisplayName(challengeId));
+        Challenge challenge = ChallengeRegistry.get(ChallengeUtils.getBaseChallengeId(challengeId));
+        if (challenge != null) text.append(Text.literal(" (")).append(challenge.getDifficulty().getText()).append(Text.literal(")"));
+        return text;
     }
 
     private static int setDay(ServerCommandSource source, long day) {

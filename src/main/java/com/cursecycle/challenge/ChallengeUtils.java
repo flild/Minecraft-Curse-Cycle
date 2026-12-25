@@ -62,11 +62,20 @@ public class ChallengeUtils {
                     .toList();
             List<Challenge> copy = new ArrayList<>(candidates);
             Collections.shuffle(copy);
-            if (copy.size() >= 2) {
-                activeIds.add(copy.get(0).getId());
-                activeIds.add(copy.get(1).getId());
-            } else if (!copy.isEmpty()) {
-                activeIds.add(copy.get(0).getId());
+            for (int first = 0; first < copy.size(); first++) {
+                if (first + 1 >= copy.size()) {
+                    activeIds.add(copy.get(first).getId());
+                    break;
+                }
+                String firstId = copy.get(first).getId();
+                String secondId = copy.stream().skip(first + 1L).map(Challenge::getId)
+                        .filter(candidateId -> ChallengeCompatibility.areCompatible(List.of(firstId, candidateId)))
+                        .findFirst().orElse(null);
+                if (secondId != null) {
+                    activeIds.add(firstId);
+                    activeIds.add(secondId);
+                    break;
+                }
             }
         } else {
             activeIds.add(challengeId);

@@ -85,10 +85,12 @@ public class WheelScreen extends Screen {
     public static void announceResult(String winnerId, boolean overlayMode) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null) return;
-        client.inGameHud.getChatHud().addMessage(Text.literal("[Curse-Cycle] ")
+        Challenge challenge = ChallengeRegistry.get(ChallengeUtils.getBaseChallengeId(winnerId));
+        var message = Text.literal("[Curse-Cycle] ")
                 .append(Text.translatable(overlayMode ? "text.cursecycle.overlay.wheel_result" : "text.cursecycle.wheel.result",
-                        ChallengeUtils.getFormattedDisplayName(winnerId)))
-                .formatted(Formatting.GREEN));
+                        ChallengeUtils.getFormattedDisplayName(winnerId)));
+        if (challenge != null) message.append(Text.literal(" — ")).append(challenge.getDifficulty().getText());
+        client.inGameHud.getChatHud().addMessage(message.formatted(Formatting.GREEN));
     }
 
     private void revealResult() {
@@ -213,8 +215,11 @@ public class WheelScreen extends Screen {
         if (finished && !subChallenges.isEmpty()) {
             for (Challenge sub : subChallenges) {
                 CurseStyle.icon(context, sub.getId(), 47, y - 4);
-                context.drawTextWithShadow(textRenderer, CurseStyle.trim(textRenderer, sub.getName(), 323),
+                Text difficulty = sub.getDifficulty().getText();
+                int difficultyWidth = textRenderer.getWidth(difficulty);
+                context.drawTextWithShadow(textRenderer, CurseStyle.trim(textRenderer, sub.getName(), 317 - difficultyWidth),
                         69, y, CurseStyle.color(sub));
+                context.drawTextWithShadow(textRenderer, difficulty, 392 - difficultyWidth, y, CurseStyle.color(sub));
                 y += 19;
             }
         } else {
@@ -223,7 +228,7 @@ public class WheelScreen extends Screen {
                 y += 11;
             }
             if (finished && shown != null) {
-                centered(context, Text.literal(shown.getDifficulty().getDisplayName()), 220, y + 3, color);
+                centered(context, shown.getDifficulty().getText(), 220, y + 3, color);
                 String desc = CurseStyle.trim(textRenderer, shown.getShortDescription(), 398);
                 centered(context, Text.literal(desc), 220, y + 18, CurseStyle.MUTED);
             }

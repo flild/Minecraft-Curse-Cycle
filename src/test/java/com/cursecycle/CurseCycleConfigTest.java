@@ -62,7 +62,7 @@ class CurseCycleConfigTest {
         config.validate();
         assertEquals(5, config.challengeIntervalDays);
         assertEquals(5, config.noticeLeadTimeDays);
-        assertEquals(List.of(3, 2, 1), config.getWeightsForDay(1));
+        assertEquals(List.of(3, 2, 1, 0), config.getWeightsForDay(1));
         assertNotNull(config.challengeToggles);
         assertEquals("minecraft:block.amethyst_block.hit", config.wheelSoundPath);
         assertEquals("minecraft:block.respawn_anchor.charge", config.wheelFinishSoundPath);
@@ -78,9 +78,9 @@ class CurseCycleConfigTest {
         config.difficultyWeightsByDay.put("4", List.of(-1, 2, 1));
         config.difficultyWeightsByDay.put("5", Arrays.asList(1, null, 1));
         config.difficultyWeightsByDay.put("not-a-day", List.of(1, 1, 1));
-        assertEquals(List.of(1, 0, 0), config.getWeightsForDay(100));
+        assertEquals(List.of(1, 0, 0, 0), config.getWeightsForDay(100));
         config.validate();
-        assertEquals(Map.of("1", List.of(1, 0, 0)), config.difficultyWeightsByDay);
+        assertEquals(Map.of("1", List.of(1, 0, 0, 0)), config.difficultyWeightsByDay);
     }
 
     @Test
@@ -90,8 +90,8 @@ class CurseCycleConfigTest {
         config.noticeLeadTimeDays = -1;
         config.validate();
         assertEquals(0, config.noticeLeadTimeDays);
-        assertEquals(List.of(2, 3, 2), config.getWeightsForDay(20));
-        assertEquals(List.of(1, 2, 3), config.getWeightsForDay(50));
+        assertEquals(List.of(2, 3, 2, 1), config.getWeightsForDay(20));
+        assertEquals(List.of(1, 2, 3, 3), config.getWeightsForDay(50));
     }
 
     @Test
@@ -154,11 +154,43 @@ class CurseCycleConfigTest {
         config.validate();
         assertEquals(85, config.overlayEasyChance);
         assertEquals(15, config.overlayMediumChance);
+        assertEquals(0, config.overlayHardChance);
+        assertEquals(0, config.overlayCatastropheChance);
         config.overlayEasyChance = -10;
         config.overlayMediumChance = 140;
+        config.overlayHardChance = 10;
+        config.overlayCatastropheChance = 10;
         config.validate();
         assertEquals(0, config.overlayEasyChance);
         assertEquals(100, config.overlayMediumChance);
+        assertEquals(0, config.overlayHardChance);
+        assertEquals(0, config.overlayCatastropheChance);
+    }
+
+    @Test
+    void legacyOverlayConfigGetsZeroCatastropheChanceAndLegacyWeightsGainZeroSlot() {
+        var legacy = new Gson().fromJson("""
+                {"overlayEasyChance":50,"overlayMediumChance":30,
+                 "difficultyWeightsByDay":{"1":[3,2,1],"20":[2,3,2]}}
+                """, CurseCycleConfig.class);
+        legacy.overlayCatastropheChance = null;
+        legacy.validate();
+
+        assertEquals(0, legacy.overlayCatastropheChance);
+        assertEquals(20, legacy.overlayHardChance);
+        assertEquals(List.of(3, 2, 1, 0), legacy.getWeightsForDay(1));
+        assertEquals(List.of(2, 3, 2, 0), legacy.getWeightsForDay(20));
+    }
+
+    @Test
+    void newOverlayDefaultsKeepTenPercentCatastropheShare() {
+        var config = new CurseCycleConfig();
+        config.validate();
+
+        assertEquals(50, config.overlayEasyChance);
+        assertEquals(30, config.overlayMediumChance);
+        assertEquals(10, config.overlayHardChance);
+        assertEquals(10, config.overlayCatastropheChance);
     }
 
     @Test

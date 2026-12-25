@@ -29,6 +29,7 @@ public final class CurseCycleSettingsService {
                 config.challengeIntervalDays, config.noticeLeadTimeDays, config.initialPreparationSeconds,
                 config.overlayIntervalDays, config.overlayNoticeDays, config.overlayPreparationSeconds,
                 config.overlayEasyChance, config.overlayMediumChance,
+                config.overlayHardChance, config.overlayCatastropheChance,
                 enabledIds(), canEdit(player), result);
     }
 
@@ -70,8 +71,10 @@ public final class CurseCycleSettingsService {
 
     private static boolean valid(CurseCycleSettingsRequestPayload request) {
         if (request.maxActiveChallenges() < 1 || request.overlayEasyChance() < 0
-                || request.overlayMediumChance() < 0
-                || request.overlayEasyChance() + request.overlayMediumChance() > 100) return false;
+                || request.overlayMediumChance() < 0 || request.overlayHardChance() < 0
+                || request.overlayCatastropheChance() < 0
+                || request.overlayEasyChance() + request.overlayMediumChance()
+                + request.overlayHardChance() + request.overlayCatastropheChance() != 100) return false;
         var classic = new TimingSettings(request.classicIntervalDays(), request.classicNoticeDays(),
                 request.classicPreparationSeconds());
         var overlay = new TimingSettings(request.overlayIntervalDays(), request.overlayNoticeDays(),
@@ -88,11 +91,13 @@ public final class CurseCycleSettingsService {
 
     private record Values(boolean overlayMode, int overlayMaxActiveChallenges,
                           TimingSettings classicTiming, TimingSettings overlayTiming,
-                          int overlayEasyChance, int overlayMediumChance,
+                          int overlayEasyChance, int overlayMediumChance, int overlayHardChance,
+                          int overlayCatastropheChance,
                           Map<String, Boolean> toggles) {
         static Values capture(CurseCycleConfig config) {
             return new Values(config.overlayMode, config.overlayMaxActiveChallenges,
                     TimingSettings.from(config), config.overlayTiming(), config.overlayEasyChance, config.overlayMediumChance,
+                    config.overlayHardChance, config.overlayCatastropheChance,
                     new HashMap<>(config.challengeToggles));
         }
 
@@ -107,6 +112,8 @@ public final class CurseCycleSettingsService {
             config.overlayPreparationSeconds = request.overlayPreparationSeconds();
             config.overlayEasyChance = request.overlayEasyChance();
             config.overlayMediumChance = request.overlayMediumChance();
+            config.overlayHardChance = request.overlayHardChance();
+            config.overlayCatastropheChance = request.overlayCatastropheChance();
             var enabled = new LinkedHashSet<>(request.enabledChallengeIds());
             for (Challenge challenge : ChallengeRegistry.getAll())
                 config.challengeToggles.put(challenge.getId(), enabled.contains(challenge.getId()));
@@ -121,6 +128,8 @@ public final class CurseCycleSettingsService {
             config.overlayPreparationSeconds = overlayTiming.preparationSeconds();
             config.overlayEasyChance = overlayEasyChance;
             config.overlayMediumChance = overlayMediumChance;
+            config.overlayHardChance = overlayHardChance;
+            config.overlayCatastropheChance = overlayCatastropheChance;
             config.challengeToggles = new HashMap<>(toggles);
         }
     }

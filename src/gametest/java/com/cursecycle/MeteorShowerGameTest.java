@@ -374,6 +374,27 @@ public class MeteorShowerGameTest implements FabricGameTest {
             c.assertTrue(advance(m, 90), "Bounded eruption retires at 30 ticks");
         } c.complete();
     }
+
+    @GameTest(templateName = EMPTY_STRUCTURE, batchId = "meteor_cleanup")
+    public void geyserFireIsOwnedAndRemovedWithoutTouchingExternalFire(TestContext c) {
+        try (var a = new Arena(c)) {
+            var p = a.player(); p.setPosition(a.target.add(12, 0, 0)); a.activate(ID);
+            var m = meteor(p, a.target, 0); set(m, "geyser", true); advance(m, 60);
+            var owned = a.pig(a.target.add(.5, 1, 0));
+            advance(m, 70);
+            c.assertTrue(owned.isOnFire(), "Geyser starts owned fire");
+
+            var external = a.pig(a.target.add(.5, 1, .7));
+            external.setFireTicks(200);
+            advance(m, 80);
+            c.assertTrue(external.getFireTicks() > 0, "Existing external fire remains active");
+
+            a.s.activate("test_easy");
+            c.assertFalse(owned.isOnFire(), "Stopping the challenge removes owned fire");
+            c.assertTrue(external.getFireTicks() > 0, "Stopping the challenge preserves external fire");
+            c.assertTrue(storm(a.server) == null || !meteors(storm(a.server)).contains(m), "Stopping removes the geyser queue");
+        } c.complete();
+    }
     @GameTest(templateName = EMPTY_STRUCTURE, batchId = "meteor_geyser_cover")
     public void geyserRespectsWallsFireResistanceAndMissingFloor(TestContext c) {
         try (var a = new Arena(c)) {

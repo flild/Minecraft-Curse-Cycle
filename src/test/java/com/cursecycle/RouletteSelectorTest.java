@@ -107,7 +107,22 @@ class RouletteSelectorTest {
         assertEquals(6, result.wheelItems.stream().map(Challenge::getId).distinct().count());
         assertEquals(3, result.wheelItems.stream().filter(c -> c.getDifficulty() == ChallengeDifficulty.EASY).count());
         assertEquals(2, result.wheelItems.stream().filter(c -> c.getDifficulty() == ChallengeDifficulty.MEDIUM).count());
-        assertEquals(1, result.wheelItems.stream().filter(c -> c.getDifficulty() == ChallengeDifficulty.HARD).count());
+        assertEquals(1, result.wheelItems.stream()
+                .filter(c -> c.getDifficulty() == ChallengeDifficulty.HARD).count());
+        assertEquals(0, result.wheelItems.stream()
+                .filter(c -> c.getDifficulty() == ChallengeDifficulty.CATASTROPHE).count());
+    }
+
+    @Test
+    void catastropheWeightSelectsItsOwnDifficultyQuota() {
+        config.difficultyWeightsByDay = Map.of("1", List.of(0, 0, 0, 2));
+
+        var result = RouletteSelector.selectNextChallenge(config, state);
+
+        assertNotNull(result);
+        assertEquals(2, result.wheelItems.size());
+        assertTrue(result.wheelItems.stream()
+                .allMatch(c -> c.getDifficulty() == ChallengeDifficulty.CATASTROPHE));
     }
 
     @Test
@@ -185,6 +200,24 @@ class RouletteSelectorTest {
         assertTrue(state.getCurrentPool().containsAll(conflicts),
                 "Temporarily incompatible entries remain available for a later active set");
         assertFalse(result.wheelItems.stream().anyMatch(c -> c.getId().equals("double_challenge")));
+    }
+
+    @Test
+    void overlayKeepsTwelveSectorsAndUsesAllFourConfiguredShares() {
+        state.switchMode(true, 0);
+
+        var result = RouletteSelector.selectNextChallenge(config, state);
+
+        assertNotNull(result);
+        assertEquals(12, result.wheelItems.size());
+        assertEquals(6, result.wheelItems.stream()
+                .filter(c -> c.getDifficulty() == ChallengeDifficulty.EASY).count());
+        assertEquals(4, result.wheelItems.stream()
+                .filter(c -> c.getDifficulty() == ChallengeDifficulty.MEDIUM).count());
+        assertEquals(1, result.wheelItems.stream()
+                .filter(c -> c.getDifficulty() == ChallengeDifficulty.HARD).count());
+        assertEquals(1, result.wheelItems.stream()
+                .filter(c -> c.getDifficulty() == ChallengeDifficulty.CATASTROPHE).count());
     }
 
     @Test

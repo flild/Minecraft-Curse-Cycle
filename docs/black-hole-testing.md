@@ -2,7 +2,7 @@
 
 [Документация](README.md) · [Список испытаний](challenges.md) · [Команды](commands.md)
 
-`black_hole` — HARD, GLOBAL. Реализация: `BlackHoleChallenge`.
+`black_hole` — CATASTROPHE, GLOBAL. Реализация: `BlackHoleChallenge`.
 
 ## Механика
 
@@ -57,6 +57,10 @@ GameTest использует изолированный мир `build/black-hol
 Проверка баланса 2026-11-21: сборка прошла, JUnit — 220/220. Общий игровой прогон — 55/56; все 14 BlackHole прошли, включая новую регрессию переполнения пакета обломков, фильтрацию по дистанции, отправку двум наблюдателям и очистку очереди. Отдельный BlackHole-прогон в новом мире — 14/14. Логи: `build/black-hole-balance-validation.log`, `build/black-hole-balance-focused.log`; отдельный отчёт: `build/black-hole-balance-focused/gametest/report.xml`.
 
 Единственное оставшееся падение общего прогона — `DamageTeleportGameTest.actualOrbDamageHealthCapAndBothDropOrders`: ожидалось 16 HP после подбора опыта, получено 18 HP. Воспроизводится и при запуске только DamageTeleport в отдельном новом мире (6/7), без BlackHole-тестов; эта задача его не исправляет. Лог: `build/black-hole-balance-xp-baseline.log`. Реальный клиент и длительная нагрузка с новыми параметрами не проверялись; клиентские результаты от 2026-11-20 относятся к предыдущему балансу.
+
+Проверка R006 от 25.12.2026: чистая команда `.\gradlew.bat clean test build --offline --console=plain` прошла успешно; JUnit — **241/241**, failures/errors/skipped = 0. Свежий изолированный запуск `.\gradlew.bat runGametest --offline --no-daemon --max-workers=1 -I src/gametest/black-hole.init.gradle --console=plain` прошёл **57/57 GameTest** и штатно завершил сервер. В прогон вошли 14 BlackHole, 19 MeteorShower, 8 LowGravity, 7 DamageTeleport и 9 Pacifist; проверены выбор катаклизмов, несовместимые пары, реальные серверные часы, Overworld/Nether/End, граница мира, незагруженная область и очистка.
+
+После адресных прогонов выполнена `.\gradlew.bat processGametestResources --offline --no-daemon --max-workers=1 --console=plain`: восстановлены и сверены все **59** штатных GameTest entrypoint. Полный общий `runGametest` в R006 не запускался; известные падения общего набора зафиксированы отдельно и не относятся к катаклизмам.
 
 ## Оставшиеся ручные проверки
 

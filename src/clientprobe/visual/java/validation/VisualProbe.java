@@ -30,6 +30,10 @@ public final class VisualProbe implements ClientModInitializer {
     private int checks;
 
     @Override public void onInitializeClient() {
+        if (Boolean.getBoolean("cursecycle.difficultyProbe")) {
+            initializeDifficultyProbe();
+            return;
+        }
         if (Boolean.getBoolean("cursecycle.overlayProbe")) {
             initializeOverlayProbe();
             return;
@@ -201,6 +205,55 @@ public final class VisualProbe implements ClientModInitializer {
             } catch (Throwable failure) {
                 failure.printStackTrace();
                 System.out.println("CURSECYCLE_OVERLAY_PROBE_FAILED");
+                client.scheduleStop();
+                throw new RuntimeException(failure);
+            }
+        });
+    }
+
+    private void initializeDifficultyProbe() {
+        var catastrophes = List.of("black_hole", "meteor_shower");
+        var candidates = List.of("black_hole", "meteor_shower", "blood_tribute");
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            try {
+                if (!started) {
+                    if (client.getOverlay() != null || client.currentScreen == null) return;
+                    started = true;
+                    GLFW.glfwHideWindow(client.getWindow().getHandle());
+                    CurseCycleMod.getConfig().enableWheelAnimation = true;
+                    ClientDataHolder.updateState(26, 7600, catastrophes, "meteor_shower", catastrophes, "forward");
+                    client.setScreen(new WheelScreen(candidates, "black_hole"));
+                }
+                ticks++;
+                switch (ticks) {
+                    case 5 -> capture(client, "catastrophe-wheel-spinning");
+                    case 115 -> {
+                        check(client.currentScreen.getNarratedTitle().getString().contains("Ну и дыра"),
+                                "black hole wheel result is present");
+                        capture(client, "catastrophe-wheel-black-hole");
+                        client.setScreen(new WheelScreen(candidates, "meteor_shower"));
+                    }
+                    case 230 -> {
+                        check(client.currentScreen.getNarratedTitle().getString().contains("Метеослужба предупреждала"),
+                                "meteor shower wheel result is present");
+                        capture(client, "catastrophe-wheel-meteor-shower");
+                    }
+                    case 240 -> client.setScreen(new MainMenuScreen());
+                    case 245 -> capture(client, "catastrophe-journal-active");
+                    case 250 -> press(client, "text.cursecycle.menu.tab.next");
+                    case 255 -> capture(client, "catastrophe-journal-next");
+                    case 260 -> press(client, "text.cursecycle.menu.tab.history");
+                    case 265 -> capture(client, "catastrophe-journal-history");
+                    case 270 -> showOverlayHud(client);
+                    case 275 -> {
+                        capture(client, "catastrophe-hud");
+                        System.out.println("CURSECYCLE_DIFFICULTY_PROBE_PASSED checks=" + checks);
+                        client.scheduleStop();
+                    }
+                }
+            } catch (Throwable failure) {
+                failure.printStackTrace();
+                System.out.println("CURSECYCLE_DIFFICULTY_PROBE_FAILED");
                 client.scheduleStop();
                 throw new RuntimeException(failure);
             }

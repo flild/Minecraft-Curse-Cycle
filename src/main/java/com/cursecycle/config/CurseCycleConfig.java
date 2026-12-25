@@ -2,6 +2,8 @@ package com.cursecycle.config;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.cursecycle.CurseCycleMod;
 import com.cursecycle.challenge.ChallengeRegistry;
 import net.fabricmc.loader.api.FabricLoader;
@@ -32,6 +34,8 @@ public class CurseCycleConfig {
     public int overlayPreparationSeconds = 60;
     public int overlayEasyChance = 50;
     public int overlayMediumChance = 30;
+    public int overlayHardChance = 10;
+    public Integer overlayCatastropheChance = 10;
     public boolean allowDuplicatesInHistory = true;
     public boolean enableWheelAnimation = true;
     public boolean enableHudOverlay = true;
@@ -41,7 +45,7 @@ public class CurseCycleConfig {
     public String wheelSoundPath = "minecraft:block.amethyst_block.hit";
     public String wheelFinishSoundPath = "minecraft:block.respawn_anchor.charge";
 
-    // Difficulty progression stages: key = min day, value = weights [easy, medium, hard]
+    // Difficulty progression stages: key = min day, value = weights [easy, medium, hard, catastrophe]
     public Map<String, List<Integer>> difficultyWeightsByDay = new LinkedHashMap<>();
 
     // Toggles for individual challenges: key = challenge ID, value = enabled
@@ -50,20 +54,24 @@ public class CurseCycleConfig {
     public CurseCycleConfig() {
         TEST_CHALLENGES.forEach(id -> challengeToggles.put(id, false));
         // Default stages:
-        // Day 1+: 3 Easy, 2 Medium, 1 Hard
-        difficultyWeightsByDay.put("1", List.of(3, 2, 1));
-        // Day 20+: 2 Easy, 3 Medium, 2 Hard
-        difficultyWeightsByDay.put("20", List.of(2, 3, 2));
-        // Day 50+: 1 Easy, 2 Medium, 3 Hard
-        difficultyWeightsByDay.put("50", List.of(1, 2, 3));
+        // Day 1+: 3 Easy, 2 Medium, 1 Hard, 0 Catastrophes
+        difficultyWeightsByDay.put("1", List.of(3, 2, 1, 0));
+        // Day 20+: 2 Easy, 3 Medium, 2 Hard, 1 Catastrophe
+        difficultyWeightsByDay.put("20", List.of(2, 3, 2, 1));
+        // Day 50+: 1 Easy, 2 Medium, 3 Hard, 3 Catastrophes
+        difficultyWeightsByDay.put("50", List.of(1, 2, 3, 3));
     }
 
     public static CurseCycleConfig load() {
         File file = configFile();
         if (file.exists()) {
             try (FileReader reader = new FileReader(file, StandardCharsets.UTF_8)) {
-                CurseCycleConfig config = GSON.fromJson(reader, CurseCycleConfig.class);
+                JsonObject json = JsonParser.parseReader(reader).getAsJsonObject();
+                CurseCycleConfig config = GSON.fromJson(json, CurseCycleConfig.class);
                 if (config != null) {
+                    // The field did not exist before R003. Preserve old Overlay behavior
+                    // when loading an existing file; new files keep the constructor default.
+                    if (!json.has("overlayCatastropheChance")) config.overlayCatastropheChance = 0;
                     config.validate();
                     return config;
                 }
@@ -114,6 +122,10 @@ public class CurseCycleConfig {
         overlayPreparationSeconds = Math.max(0, overlayPreparationSeconds);
         overlayEasyChance = Math.clamp(overlayEasyChance, 0, 100);
         overlayMediumChance = Math.clamp(overlayMediumChance, 0, 100 - overlayEasyChance);
+        overlayCatastropheChance = overlayCatastropheChance == null ? 0
+                : Math.clamp(overlayCatastropheChance, 0, 100 - overlayEasyChance - overlayMediumChance);
+        // Hard is the remainder so old two/three-share configs retain their meaning.
+        overlayHardChance = 100 - overlayEasyChance - overlayMediumChance - overlayCatastropheChance;
         hudScalePercent = Math.clamp(hudScalePercent, 50, 100);
         hudPositionX = Math.max(0, hudPositionX);
         hudPositionY = Math.max(0, hudPositionY);
@@ -125,7 +137,9 @@ public class CurseCycleConfig {
             difficultyWeightsByDay.forEach((day, weights) -> {
                 try {
                     if (Long.parseLong(day) >= 1 && validWeights(weights)) {
-                        validStages.put(day, List.copyOf(weights));
+                        validStages.put(day, weights.size() == 3
+                                ? List.of(weights.get(0), weights.get(1), weights.get(2), 0)
+                                : List.copyOf(weights));
                     }
                 } catch (NumberFormatException ignored) {}
             });
@@ -153,7 +167,7 @@ public class CurseCycleConfig {
     }
 
     private static boolean validWeights(List<Integer> weights) {
-        return weights != null && weights.size() == 3
+        return weights != null && (weights.size() == 3 || weights.size() == 4)
                 && weights.stream().allMatch(weight -> weight != null && weight >= 0)
                 && weights.stream().anyMatch(weight -> weight > 0);
     }
@@ -166,7 +180,7 @@ public class CurseCycleConfig {
     }
 
     public List<Integer> getWeightsForDay(long currentDay) {
-        List<Integer> bestWeights = List.of(3, 2, 1);
+        List<Integer> bestWeights = List.of(3, 2, 1, 0);
         long maxMatchedDay = -1;
 
         if (difficultyWeightsByDay == null) return bestWeights;
@@ -175,7 +189,9 @@ public class CurseCycleConfig {
                 long minDay = Long.parseLong(entry.getKey());
                 if (minDay >= 1 && currentDay >= minDay && minDay > maxMatchedDay && validWeights(entry.getValue())) {
                     maxMatchedDay = minDay;
-                    bestWeights = entry.getValue();
+                    bestWeights = entry.getValue().size() == 3
+                            ? List.of(entry.getValue().get(0), entry.getValue().get(1), entry.getValue().get(2), 0)
+                            : entry.getValue();
                 }
             } catch (NumberFormatException ignored) {}
         }

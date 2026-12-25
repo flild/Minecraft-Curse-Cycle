@@ -1,6 +1,7 @@
 package com.cursecycle.roulette;
 
 import com.cursecycle.challenge.Challenge;
+import com.cursecycle.challenge.ChallengeCompatibility;
 import com.cursecycle.challenge.ChallengeDifficulty;
 import com.cursecycle.challenge.ChallengeRegistry;
 import com.cursecycle.challenge.ChallengeUtils;
@@ -26,43 +27,30 @@ public class RouletteSelector {
      */
     public static WheelResult selectNextChallenge(CurseCycleConfig config, CurseCycleState state) {
         List<Integer> weights = config.getWeightsForDay(state.getCurrentDay());
-        int targetEasyCount = state.isOverlayMode() ? config.overlayEasyChance : weights.get(0);
-        int targetMediumCount = state.isOverlayMode() ? config.overlayMediumChance : weights.get(1);
-        int targetHardCount = state.isOverlayMode() ? 100 - targetEasyCount - targetMediumCount : weights.get(2);
+        int targetEasyCount = state.isOverlayMode() ? 0 : weights.get(0);
+        int targetMediumCount = state.isOverlayMode() ? 0 : weights.get(1);
+        int targetHardCount = state.isOverlayMode() ? 0 : weights.get(2);
+        int targetCatastropheCount = state.isOverlayMode() ? 0 : weights.get(3);
         if (state.isOverlayMode()) {
-            int easyChance = targetEasyCount;
-            int mediumChance = targetMediumCount;
-            int hardChance = targetHardCount;
-            targetEasyCount = (easyChance * 12 + 50) / 100;
-            targetMediumCount = (mediumChance * 12 + 50) / 100;
-            targetHardCount = (hardChance * 12 + 50) / 100;
-            while (targetEasyCount + targetMediumCount + targetHardCount < 12) {
-                if (easyChance >= mediumChance && easyChance >= hardChance) targetEasyCount++;
-                else if (mediumChance >= hardChance) targetMediumCount++;
-                else targetHardCount++;
-            }
-            while (targetEasyCount + targetMediumCount + targetHardCount > 12) {
-                if (targetEasyCount >= targetMediumCount && targetEasyCount >= targetHardCount && targetEasyCount > 0)
-                    targetEasyCount--;
-                else if (targetMediumCount >= targetHardCount && targetMediumCount > 0) targetMediumCount--;
-                else targetHardCount--;
-            }
-            if (100 - config.overlayEasyChance - config.overlayMediumChance > 0 && targetHardCount == 0) {
-                targetHardCount = 1;
-                if (targetEasyCount >= targetMediumCount && targetEasyCount > 0) targetEasyCount--;
-                else if (targetMediumCount > 0) targetMediumCount--;
-            }
+            int[] sectors = overlaySectorCounts(config);
+            targetEasyCount = sectors[0];
+            targetMediumCount = sectors[1];
+            targetHardCount = sectors[2];
+            targetCatastropheCount = sectors[3];
         }
 
         List<Challenge> availableEasy = filterEligible(ChallengeRegistry.getEnabledByDifficulty(ChallengeDifficulty.EASY), state);
         List<Challenge> availableMedium = filterEligible(ChallengeRegistry.getEnabledByDifficulty(ChallengeDifficulty.MEDIUM), state);
         List<Challenge> availableHard = filterEligible(ChallengeRegistry.getEnabledByDifficulty(ChallengeDifficulty.HARD), state);
+        List<Challenge> availableCatastrophe = filterEligible(
+                ChallengeRegistry.getEnabledByDifficulty(ChallengeDifficulty.CATASTROPHE), state);
 
         List<String> pool = state.getCurrentPool();
         Set<String> eligibleIds = new LinkedHashSet<>();
         availableEasy.forEach(c -> eligibleIds.add(c.getId()));
         availableMedium.forEach(c -> eligibleIds.add(c.getId()));
         availableHard.forEach(c -> eligibleIds.add(c.getId()));
+        availableCatastrophe.forEach(c -> eligibleIds.add(c.getId()));
         Set<String> bagEligibleIds = new LinkedHashSet<>(eligibleIds);
         if (state.isOverlayMode()) {
             ChallengeRegistry.getAll().stream().filter(Challenge::isEnabled)
@@ -88,10 +76,12 @@ public class RouletteSelector {
         selectedForWheel.addAll(pickCandidates(availableEasy, targetEasyCount, drawPool));
         selectedForWheel.addAll(pickCandidates(availableMedium, targetMediumCount, drawPool));
         selectedForWheel.addAll(pickCandidates(availableHard, targetHardCount, drawPool));
+        selectedForWheel.addAll(pickCandidates(availableCatastrophe, targetCatastropheCount, drawPool));
 
         // Difficulty weights are preferred sector counts. Fill shortages with other unseen challenges,
         // including zero-weight difficulties, before repeating any challenge within the wheel.
-        int targetCount = targetEasyCount + targetMediumCount + targetHardCount;
+        int targetCount = state.isOverlayMode() ? 12
+                : targetEasyCount + targetMediumCount + targetHardCount + targetCatastropheCount;
         Set<String> selectedIds = new HashSet<>();
         selectedForWheel.forEach(c -> selectedIds.add(c.getId()));
         List<Challenge> fallback = ChallengeRegistry.getAll().stream()
@@ -134,6 +124,28 @@ public class RouletteSelector {
         return new WheelResult(selectedForWheel, winner, subChallenges);
     }
 
+    private static int[] overlaySectorCounts(CurseCycleConfig config) {
+        int[] chances = {config.overlayEasyChance, config.overlayMediumChance,
+                config.overlayHardChance, config.overlayCatastropheChance};
+        int[] counts = new int[chances.length];
+        int[] remainders = new int[chances.length];
+        int assigned = 0;
+        for (int i = 0; i < chances.length; i++) {
+            counts[i] = chances[i] * 12 / 100;
+            remainders[i] = chances[i] * 12 % 100;
+            assigned += counts[i];
+        }
+        while (assigned < 12) {
+            int best = 0;
+            for (int i = 1; i < remainders.length; i++)
+                if (remainders[i] > remainders[best]) best = i;
+            counts[best]++;
+            remainders[best] = -1;
+            assigned++;
+        }
+        return counts;
+    }
+
     private static List<Challenge> filterEligible(List<Challenge> candidates, CurseCycleState state) {
         return candidates.stream().filter(c -> isEligible(c, state)).toList();
     }
@@ -148,35 +160,9 @@ public class RouletteSelector {
         int limit = Math.max(1, state.getOverlayLimitForSelection());
         if (active.size() >= limit && !active.isEmpty()) active.remove(0);
         String id = candidate.getId();
-        for (String activeId : active) {
-            if (conflicts(id, activeId)) return false;
-        }
+        for (String activeId : active)
+            if (ChallengeCompatibility.conflicts(id, activeId)) return false;
         return true;
-    }
-
-    private static boolean conflicts(String first, String second) {
-        if (first.equals(second)) return true;
-        Set<String> pair = Set.of(first, second);
-        if (pair.equals(Set.of("forced_third_person_front", "forced_third_person_rpg"))) return true;
-        if (pair.equals(Set.of("tiny_player", "giant_player"))) return true;
-        if (pair.equals(Set.of("no_jumping", "auto_jump"))) return true;
-        if (pair.equals(Set.of("upside_down_camera", "inverted_mouse"))) return true;
-        if (pair.equals(Set.of("gills", "floor_is_water"))) return true;
-        if (pair.equals(Set.of("gills", "drought"))) return true;
-        if (pair.equals(Set.of("all_debuffs", "simon_says"))) return true;
-        if (pair.equals(Set.of("all_debuffs", "heavy_body"))) return true;
-        if (pair.equals(Set.of("all_debuffs", "no_sprint"))) return true;
-        if (pair.equals(Set.of("blocked_direction", "simon_says"))) return true;
-        if (pair.equals(Set.of("stuck_throttle", "movement_memory"))) return true;
-        if (pair.equals(Set.of("stuck_throttle", "inverted_keyboard"))) return true;
-        if (pair.equals(Set.of("heavy_body", "no_sprint"))) return true;
-        if (pair.equals(Set.of("heavy_body", "no_jumping"))) return true;
-        if (pair.equals(Set.of("auto_jump", "fragile_floor"))) return true;
-        if (pair.equals(Set.of("auto_jump", "adhd_no_standing_still"))) return true;
-        // blocked_direction chooses its direction only at activation, so the possible
-        // FORWARD conflict must be excluded before either conditional pair is drawn.
-        if (pair.equals(Set.of("blocked_direction", "stuck_throttle"))) return true;
-        return false;
     }
 
     public static boolean isEligibleOverlayCandidate(String challengeId, CurseCycleState state) {

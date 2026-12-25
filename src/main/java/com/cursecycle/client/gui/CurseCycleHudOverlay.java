@@ -36,7 +36,7 @@ public final class CurseCycleHudOverlay {
             String name = challenge == null ? id : challenge.getName();
             String desc = challenge == null ? "" : challenge.getShortDescription();
             String feedback = BlockedDirectionInput.feedback(id);
-            int difficultyWidth = challenge == null ? 0 : renderer.getWidth(challenge.getDifficulty().getDisplayName()) + 6;
+            int difficultyWidth = challenge == null ? 0 : renderer.getWidth(challenge.getDifficulty().getText()) + 6;
             int nameHeight = renderer.wrapLines(Text.literal(name), Math.max(24, textWidth - difficultyWidth)).size() * 11;
             int descHeight = Math.min(2, renderer.wrapLines(Text.literal(desc), textWidth - 6).size()) * 11;
             int rowHeight = Math.max(20, nameHeight + descHeight + (feedback.isEmpty() ? 0 : 11)) + 5;
@@ -97,16 +97,22 @@ public final class CurseCycleHudOverlay {
                     context.fill(x + 6, currentY, x + 8, currentY + 17, color);
                     CurseStyle.icon(context, entry.id, x + 10, currentY);
                     if (overlay) {
-                        context.drawTextWithShadow(renderer, CurseStyle.trim(renderer, entry.name, textWidth),
+                        Text difficulty = entry.challenge == null ? Text.empty() : entry.challenge.getDifficulty().getText();
+                        int difficultyWidth = difficulty.getString().isEmpty() ? 0 : renderer.getWidth(difficulty) + 6;
+                        context.drawTextWithShadow(renderer, CurseStyle.trim(renderer, entry.name,
+                                        Math.max(24, textWidth - difficultyWidth)),
                                 x + 30, currentY + 3, color);
+                        if (difficultyWidth > 0)
+                            context.drawTextWithShadow(renderer, difficulty,
+                                    x + width - renderer.getWidth(difficulty) - 7, currentY + 3, color);
                         if (!entry.feedback.isEmpty())
                             context.drawTextWithShadow(renderer, CurseStyle.trim(renderer, entry.feedback, textWidth),
                                     x + 30, currentY + 14, CurseStyle.PURPLE);
                         currentY += entry.height;
                         continue;
                     }
-                    String difficulty = entry.challenge == null ? "" : entry.challenge.getDifficulty().getDisplayName();
-                    int difficultyWidth = difficulty.isEmpty() ? 0 : renderer.getWidth(difficulty) + 6;
+                    Text difficulty = entry.challenge == null ? Text.empty() : entry.challenge.getDifficulty().getText();
+                    int difficultyWidth = difficulty.getString().isEmpty() ? 0 : renderer.getWidth(difficulty) + 6;
                     context.drawTextWithShadow(renderer, difficulty,
                             x + width - renderer.getWidth(difficulty) - 7, currentY, color);
                     int lineY = CurseStyle.wrapped(context, renderer, Text.literal(entry.name),

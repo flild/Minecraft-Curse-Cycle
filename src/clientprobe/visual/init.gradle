@@ -20,6 +20,7 @@ allprojects {
             destinationDirectory = probeOutput
         }
         loom.runs.client {
+            if (project.hasProperty('difficultyProbe')) vmArg '-Dcursecycle.difficultyProbe=true'
             if (project.hasProperty('hudScaleProbe')) vmArg '-Dcursecycle.hudScaleProbe=true'
             if (project.hasProperty('overlayProbe')) vmArg '-Dcursecycle.overlayProbe=true'
             runDir 'build/visual-client-probe/run'

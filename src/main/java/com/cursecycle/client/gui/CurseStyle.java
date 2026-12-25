@@ -35,6 +35,7 @@ public final class CurseStyle {
             case EASY -> 0xFF90B998;
             case MEDIUM -> 0xFFD8B675;
             case HARD -> 0xFFDE857E;
+            case CATASTROPHE -> 0xFFD08CFF;
         };
     }
 

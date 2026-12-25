@@ -82,7 +82,7 @@ public class CurseCycleClient implements ClientModInitializer {
                     client.setScreen(new MainMenuScreen());
                     if (ClientPlayNetworking.canSend(com.cursecycle.network.CurseCycleSettingsRequestPayload.ID))
                         ClientPlayNetworking.send(new com.cursecycle.network.CurseCycleSettingsRequestPayload(
-                                false, false, 1, 0, 0, 0, 0, 0, 0, 50, 30, java.util.List.of()));
+                                false, false, 1, 0, 0, 0, 0, 0, 0, java.util.List.of()));
                 }
             }
 

@@ -189,7 +189,8 @@ public class CycleManager {
         if (!id.startsWith(ChallengeUtils.DOUBLE_CHALLENGE_PREFIX)) return true;
         List<String> subIds = ChallengeUtils.parseSubChallengeIds(id);
         return !subIds.isEmpty() && subIds.stream().noneMatch(ChallengeUtils::isDoubleChallenge)
-                && subIds.stream().allMatch(CycleManager::isEnabled);
+                && subIds.stream().allMatch(CycleManager::isEnabled)
+                && com.cursecycle.challenge.ChallengeCompatibility.areCompatible(subIds);
     }
 
     public static RouletteSelector.WheelResult selectUpcomingChallenge(CurseCycleState state,
@@ -589,6 +590,9 @@ public class CycleManager {
                 .filter(id -> !state.getActiveChallengeIds().contains(id))
                 .distinct().toList();
         if (ids.isEmpty()) return false;
+        var compatibilityIds = new ArrayList<>(state.getActiveChallengeIds());
+        compatibilityIds.addAll(ids);
+        if (!com.cursecycle.challenge.ChallengeCompatibility.areCompatible(compatibilityIds)) return false;
         activateChallengesIndependently(server, state, ids);
         if (state.isInitialPreparationPending()) {
             completeOverlayCycle(state, server.getOverworld().getTimeOfDay());
@@ -708,7 +712,8 @@ public class CycleManager {
             if (challenge != null) {
                 Formatting color = challenge.getDifficulty().getColor();
                 server.getPlayerManager().broadcast(
-                    Text.literal("🔥 [Curse-Cycle] Новое испытание активировано: " + challenge.getName() + "!").formatted(color, Formatting.BOLD),
+                    Text.literal("🔥 [Curse-Cycle] Новое испытание активировано: " + challenge.getName() + " — ")
+                            .append(challenge.getDifficulty().getText()).append(Text.literal("!")).formatted(color, Formatting.BOLD),
                     false
                 );
             }

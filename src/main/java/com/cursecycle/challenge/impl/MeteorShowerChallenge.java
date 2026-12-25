@@ -35,7 +35,7 @@ public final class MeteorShowerChallenge extends Challenge {
         super(ID, "Метеослужба предупреждала",
                 "Метеоры и огненные гейзеры",
                 "Волны из 5–10 метеоров и гейзеров. Под землёй огонь прорывается из пола; отмеченные зоны взрываются через три секунды.",
-                ChallengeDifficulty.HARD, ChallengeScope.GLOBAL);
+                ChallengeDifficulty.CATASTROPHE, ChallengeScope.GLOBAL);
     }
 
     private static final class Session {
@@ -68,6 +68,7 @@ public final class MeteorShowerChallenge extends Challenge {
             position = geyser ? target : target.add(0, HEIGHT, 0);
         }
     }
+    private record Burn(LivingEntity entity, Session owner, long expiresAt) {}
     private static final class Storm {
         final CurseCycleState state;
         final long activation;
@@ -75,6 +76,7 @@ public final class MeteorShowerChallenge extends Challenge {
         int lastTick, nextId;
         final Map<UUID, Session> sessions = new LinkedHashMap<>();
         final List<Meteor> meteors = new ArrayList<>();
+        final Map<LivingEntity, Burn> burns = new IdentityHashMap<>();
         Storm(MinecraftServer server, CurseCycleState state) {
             this.state = state; activation = state.getChallengeGeneration(ID);
             start = server.getTicks(); lastTick = start - 1;
@@ -177,7 +179,7 @@ public final class MeteorShowerChallenge extends Challenge {
         var hit = trace(m.world, m.target.add(0, .2, 0), m.target.add(0, -.2, 0));
         return hit.getType() == HitResult.Type.BLOCK && hit.getPos().squaredDistanceTo(m.target) < .01;
     }
-    private static void eruptDamage(Meteor m) {
+    private static void eruptDamage(Meteor m, long now) {
         m.height = Math.min(m.height, Math.min(COLUMN_HEIGHT, ceiling(m.world, m.target)));
         var box = new Box(m.target.x - COLUMN_RADIUS, m.target.y, m.target.z - COLUMN_RADIUS,
                 m.target.x + COLUMN_RADIUS, m.target.y + m.height, m.target.z + COLUMN_RADIUS);
@@ -191,9 +193,42 @@ public final class MeteorShowerChallenge extends Challenge {
             if (MathHelper.square(entity.getX() - m.target.x) + MathHelper.square(entity.getZ() - m.target.z) > COLUMN_RADIUS * COLUMN_RADIUS) continue;
             if (trace(m.world, m.target.add(0, .2, 0), entity.getPos().add(0, .3, 0)).getType() != HitResult.Type.MISS) continue;
             if (entity.damage(m.world.getDamageSources().inFire(), 6)) {
-                entity.setOnFireFor(3);
+                // A geyser owns only the fire it starts. Existing fire can come from
+                // another mechanic, so do not extend or remove it on cleanup.
+                if (!entity.isOnFire()) {
+                    entity.setOnFireFor(3);
+                    var updated = STORMS.get(m.world.getServer());
+                    if (updated != null && updated.sessions.get(m.owner) == m.session
+                            && entity.isOnFire()) {
+                        updated.burns.put(entity, new Burn(entity, m.session, now + entity.getFireTicks()));
+                    }
+                }
                 var velocity = entity.getVelocity();
                 entity.setVelocity(velocity.x, Math.max(velocity.y, .65), velocity.z); entity.velocityModified = true;
+            }
+        }
+    }
+    private static void clearBurn(Burn burn, long now) {
+        if (burn.entity.isRemoved() || !burn.entity.isOnFire()) return;
+        long expected = Math.max(0, burn.expiresAt - now);
+        if (burn.entity.getFireTicks() <= expected) burn.entity.extinguish();
+    }
+    private static void clearBurns(Storm storm, Session owner, long now) {
+        for (var entry : List.copyOf(storm.burns.entrySet())) {
+            var burn = entry.getValue();
+            if (owner == null || burn.owner == owner) {
+                clearBurn(burn, now);
+                storm.burns.remove(entry.getKey(), burn);
+            }
+        }
+    }
+    private static void pruneBurns(Storm storm, long now) {
+        for (var entry : List.copyOf(storm.burns.entrySet())) {
+            var burn = entry.getValue();
+            if (burn.entity.isRemoved() || !burn.entity.isOnFire()
+                    || now >= burn.expiresAt || storm.sessions.get(burn.owner.player.getUuid()) != burn.owner) {
+                clearBurn(burn, now);
+                storm.burns.remove(entry.getKey(), burn);
             }
         }
     }
@@ -208,7 +243,7 @@ public final class MeteorShowerChallenge extends Challenge {
         if (m.impactedAt >= 0) {
             long age = now - m.impactedAt;
             if (age >= (m.geyser ? ERUPTION_TICKS : 20)) return true;
-            if (m.geyser && age > 0 && age % 10 == 0) eruptDamage(m);
+            if (m.geyser && age > 0 && age % 10 == 0) eruptDamage(m, now);
             return false;
         }
         if (now - m.issued < WARNING) {
@@ -255,7 +290,9 @@ public final class MeteorShowerChallenge extends Challenge {
         if (storm.lastTick == server.getTicks()) return;
         storm.lastTick = server.getTicks();
         long now = storm.age(server);
-        storm.sessions.values().removeIf(s -> !active(s.player) || s.player.getServerWorld() != s.world);
+        for (var session : List.copyOf(storm.sessions.values()))
+            if (!active(session.player) || session.player.getServerWorld() != session.world) forget(session.player);
+        pruneBurns(storm, now);
         for (var p : players) if (active(p)) {
             var s = storm.sessions.get(p.getUuid());
             if (s == null || s.player != p) storm.sessions.put(p.getUuid(), new Session(p, now));
@@ -282,13 +319,18 @@ public final class MeteorShowerChallenge extends Challenge {
         if (storm == null) return;
         var s = storm.sessions.get(p.getUuid());
         if (s == null || s.player != p) return;
-        storm.sessions.remove(p.getUuid()); storm.meteors.removeIf(m -> m.owner.equals(p.getUuid()));
+        var session = storm.sessions.remove(p.getUuid());
+        if (session != null) clearBurns(storm, session, storm.age(p.getServer()));
+        storm.meteors.removeIf(m -> m.owner.equals(p.getUuid()));
         if (storm.sessions.isEmpty()) clear(p.getServer());
         else sync(p.getServer(), storm, storm.age(p.getServer()));
     }
     public static void clear(MinecraftServer server) {
         var storm = STORMS.remove(server);
-        if (storm != null) { storm.meteors.clear(); sync(server, storm, 0); }
+        if (storm != null) {
+            clearBurns(storm, null, storm.age(server));
+            storm.meteors.clear(); sync(server, storm, 0);
+        }
     }
     @Override public void onStopWorld(MinecraftServer server) { clear(server); }
     @Override public void onStop(MinecraftServer server, ServerPlayerEntity p) { forget(p); }

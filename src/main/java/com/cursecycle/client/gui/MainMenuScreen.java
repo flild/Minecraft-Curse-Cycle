@@ -50,9 +50,9 @@ public class MainMenuScreen extends Screen {
     private final List<SettingControl> settingControls = new ArrayList<>();
     private String[] classicDraft, overlayDraft;
     private String limitDraft;
-    private int easyChanceDraft, mediumChanceDraft;
+    private int easyChanceDraft, mediumChanceDraft, hardChanceDraft, catastropheChanceDraft;
     private int chanceSliderRow = -1;
-    private boolean draggingEasy, draggingMedium;
+    private int draggingChanceBoundary = -1;
     private CurseCycleSettingsPayload baseline;
     private boolean overlayDraftMode;
     private Set<String> enabledDraft = new LinkedHashSet<>();
@@ -256,6 +256,8 @@ public class MainMenuScreen extends Screen {
         limitDraft = Integer.toString(snapshot.maxActiveChallenges());
         easyChanceDraft = snapshot.overlayEasyChance();
         mediumChanceDraft = snapshot.overlayMediumChance();
+        hardChanceDraft = snapshot.overlayHardChance();
+        catastropheChanceDraft = snapshot.overlayCatastropheChance();
         classicDraft = new String[]{formatDays(snapshot.classicIntervalDays()), "", formatDays(snapshot.classicNoticeDays()), "",
                 Integer.toString(snapshot.classicPreparationSeconds())};
         overlayDraft = new String[]{formatDays(snapshot.overlayIntervalDays()), "", formatDays(snapshot.overlayNoticeDays()), "",
@@ -286,6 +288,12 @@ public class MainMenuScreen extends Screen {
 
     private int parsedLimit() {
         try { return Integer.parseInt(limitDraft); } catch (NumberFormatException ignored) { return -1; }
+    }
+
+    private boolean chancesAreValid() {
+        return easyChanceDraft >= 0 && mediumChanceDraft >= 0 && hardChanceDraft >= 0
+                && catastropheChanceDraft >= 0
+                && easyChanceDraft + mediumChanceDraft + hardChanceDraft + catastropheChanceDraft == 100;
     }
 
     private void buildSettings() {
@@ -330,7 +338,8 @@ public class MainMenuScreen extends Screen {
             int toggleRow = contentHeight;
             boolean enabled = enabledDraft.contains(challenge.getId());
             var toggle = button(left + 12, bodyTop + toggleRow, panelWidth - 24,
-                    Text.literal((enabled ? "✓ " : "□ ") + challenge.getName()), b -> {
+                    Text.literal((enabled ? "✓ " : "□ ") + challenge.getName() + " — ")
+                            .append(challenge.getDifficulty().getText()), b -> {
                         if (enabledDraft.contains(challenge.getId())) enabledDraft.remove(challenge.getId());
                         else enabledDraft.add(challenge.getId());
                         saveStatus = ""; clearAndInit();
@@ -397,7 +406,7 @@ public class MainMenuScreen extends Screen {
                     ClientPlayNetworking.send(new CurseCycleSettingsRequestPayload(true, overlayDraftMode, max,
                             classic.intervalDays(), classic.noticeDays(), classic.preparationSeconds(),
                             overlay.intervalDays(), overlay.noticeDays(), overlay.preparationSeconds(),
-                            easyChanceDraft, mediumChanceDraft,
+                            easyChanceDraft, mediumChanceDraft, hardChanceDraft, catastropheChanceDraft,
                             List.copyOf(enabledDraft)));
                     clearAndInit();
                 }));
@@ -490,8 +499,7 @@ public class MainMenuScreen extends Screen {
         var snapshot = ClientCurseCycleSettings.get();
         applyButton.active = !saving && snapshot != null && snapshot.editable()
                 && parsedTiming(classicDraft) != null && parsedTiming(overlayDraft) != null
-                && parsedLimit() > 0 && easyChanceDraft >= 0 && mediumChanceDraft >= 0
-                && easyChanceDraft + mediumChanceDraft <= 100 && supportsSettings();
+                && parsedLimit() > 0 && chancesAreValid() && supportsSettings();
     }
 
     private boolean draftsMatch(CurseCycleSettingsPayload snapshot) {
@@ -507,6 +515,8 @@ public class MainMenuScreen extends Screen {
                 && overlay.preparationSeconds() == snapshot.overlayPreparationSeconds()
                 && easyChanceDraft == snapshot.overlayEasyChance()
                 && mediumChanceDraft == snapshot.overlayMediumChance()
+                && hardChanceDraft == snapshot.overlayHardChance()
+                && catastropheChanceDraft == snapshot.overlayCatastropheChance()
                 && enabledDraft.equals(new LinkedHashSet<>(snapshot.enabledChallengeIds()));
     }
 
@@ -607,7 +617,7 @@ public class MainMenuScreen extends Screen {
     private void renderChanceSlider(DrawContext context) {
         int textY = bodyTop + chanceSliderRow - scroll;
         Text chances = Text.translatable("text.cursecycle.menu.setting.overlay_chances",
-                easyChanceDraft, mediumChanceDraft, 100 - easyChanceDraft - mediumChanceDraft);
+                easyChanceDraft, mediumChanceDraft, hardChanceDraft, catastropheChanceDraft);
         for (var line : textRenderer.wrapLines(chances, panelWidth - 36)) {
             if (textY >= bodyTop && textY + 9 <= bodyBottom)
                 context.drawTextWithShadow(textRenderer, line, left + 14, textY, CurseStyle.TEXT);
@@ -619,23 +629,30 @@ public class MainMenuScreen extends Screen {
         int width = sliderWidth();
         int easy = x + width * easyChanceDraft / 100;
         int medium = x + width * (easyChanceDraft + mediumChanceDraft) / 100;
+        int hard = x + width * (easyChanceDraft + mediumChanceDraft + hardChanceDraft) / 100;
         context.fill(x, y, x + width, y + 3, CurseStyle.EDGE);
         context.fill(x, y, easy, y + 3, 0xFF67B56B);
         context.fill(easy, y, medium, y + 3, 0xFFD2A84A);
-        context.fill(medium, y, x + width, y + 3, 0xFFB85151);
+        context.fill(medium, y, hard, y + 3, 0xFFB85151);
+        context.fill(hard, y, x + width, y + 3, 0xFF8E5BA6);
         context.fill(easy - 3, y - 4, easy + 4, y + 7, 0xFFE4E0D9);
         context.fill(medium - 3, y - 4, medium + 4, y + 7, 0xFFE4E0D9);
+        context.fill(hard - 3, y - 4, hard + 4, y + 7, 0xFFE4E0D9);
     }
 
     private void updateChanceSlider(double mouseX) {
         int value = Math.clamp((int) Math.round((mouseX - sliderX()) * 100.0 / sliderWidth()), 0, 100);
-        if (draggingEasy) {
-            int mediumEnd = easyChanceDraft + mediumChanceDraft;
-            easyChanceDraft = Math.min(value, mediumEnd);
-            mediumChanceDraft = mediumEnd - easyChanceDraft;
-        } else if (draggingMedium) {
-            mediumChanceDraft = Math.clamp(value - easyChanceDraft, 0, 100 - easyChanceDraft);
-        }
+        int[] shares = {easyChanceDraft, mediumChanceDraft, hardChanceDraft, catastropheChanceDraft};
+        int previous = 0;
+        for (int i = 0; i < draggingChanceBoundary; i++) previous += shares[i];
+        int end = previous + shares[draggingChanceBoundary] + shares[draggingChanceBoundary + 1];
+        int boundary = Math.clamp(value, previous, end);
+        shares[draggingChanceBoundary] = boundary - previous;
+        shares[draggingChanceBoundary + 1] = end - boundary;
+        easyChanceDraft = shares[0];
+        mediumChanceDraft = shares[1];
+        hardChanceDraft = shares[2];
+        catastropheChanceDraft = shares[3];
         saveStatus = "";
         updateApplyButton();
     }
@@ -651,7 +668,7 @@ public class MainMenuScreen extends Screen {
         int lineY = CurseStyle.wrapped(context, textRenderer, Text.literal(entry.name),
                 x + 31, y + 7, w - 100, CurseStyle.TEXT);
         if (entry.challenge != null) {
-            String difficulty = entry.challenge.getDifficulty().getDisplayName();
+            Text difficulty = entry.challenge.getDifficulty().getText();
             context.drawTextWithShadow(textRenderer, difficulty, x + w - textRenderer.getWidth(difficulty) - 8,
                     y + 7, CurseStyle.color(entry.challenge));
         }
@@ -683,7 +700,7 @@ public class MainMenuScreen extends Screen {
         CurseStyle.icon(context, modal.getId(), left + 13, top + 35);
         int nameEnd = CurseStyle.wrapped(context, textRenderer, Text.literal(modal.getName()),
                 left + 37, top + 35, panelWidth - 52, CurseStyle.TEXT);
-        context.drawTextWithShadow(textRenderer, modal.getDifficulty().getDisplayName(),
+        context.drawTextWithShadow(textRenderer, modal.getDifficulty().getText(),
                 left + 37, nameEnd + 3, CurseStyle.color(modal));
         int start = nameEnd + 24, end = top + panelHeight - 38;
         String feedback = BlockedDirectionInput.feedback(modal.getId());
@@ -735,10 +752,13 @@ public class MainMenuScreen extends Screen {
         if (activeTab == SETTINGS && button == 0 && chanceSliderRow >= 0
                 && mouseY >= sliderY() - 7 && mouseY <= sliderY() + 10
                 && mouseX >= sliderX() && mouseX <= sliderX() + sliderWidth()) {
-            int easyX = sliderX() + sliderWidth() * easyChanceDraft / 100;
-            int mediumX = sliderX() + sliderWidth() * (easyChanceDraft + mediumChanceDraft) / 100;
-            draggingEasy = Math.abs(mouseX - easyX) <= Math.abs(mouseX - mediumX);
-            draggingMedium = !draggingEasy;
+            int[] boundaries = {easyChanceDraft, easyChanceDraft + mediumChanceDraft,
+                    easyChanceDraft + mediumChanceDraft + hardChanceDraft};
+            draggingChanceBoundary = 0;
+            for (int i = 1; i < boundaries.length; i++)
+                if (Math.abs(mouseX - sliderX() - sliderWidth() * boundaries[i] / 100)
+                        < Math.abs(mouseX - sliderX() - sliderWidth() * boundaries[draggingChanceBoundary] / 100))
+                    draggingChanceBoundary = i;
             updateChanceSlider(mouseX);
             return true;
         }
@@ -755,7 +775,7 @@ public class MainMenuScreen extends Screen {
     }
 
     @Override public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
-        if (button == 0 && (draggingEasy || draggingMedium)) {
+        if (button == 0 && draggingChanceBoundary >= 0) {
             updateChanceSlider(mouseX);
             return true;
         }
@@ -763,8 +783,7 @@ public class MainMenuScreen extends Screen {
     }
 
     @Override public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        draggingEasy = false;
-        draggingMedium = false;
+        draggingChanceBoundary = -1;
         return super.mouseReleased(mouseX, mouseY, button);
     }
 
