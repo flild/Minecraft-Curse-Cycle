@@ -31,15 +31,18 @@ class ChallengeDifficultyTest {
     }
 
     @Test
-    void blackHoleAndMeteorShowerAreRegisteredAsCatastrophes() {
+    void catastrophesAreRegisteredWithCatastropheDifficulty() {
         var blackHole = ChallengeRegistry.get("black_hole");
         var meteorShower = ChallengeRegistry.get("meteor_shower");
+        var earthquake = ChallengeRegistry.get("earthquake");
 
         assertNotNull(blackHole);
         assertNotNull(meteorShower);
+        assertNotNull(earthquake);
         assertEquals(ChallengeDifficulty.CATASTROPHE, blackHole.getDifficulty());
         assertEquals(ChallengeDifficulty.CATASTROPHE, meteorShower.getDifficulty());
-        assertEquals(2, ChallengeRegistry.getEnabledByDifficulty(ChallengeDifficulty.CATASTROPHE).size());
+        assertEquals(ChallengeDifficulty.CATASTROPHE, earthquake.getDifficulty());
+        assertEquals(3, ChallengeRegistry.getEnabledByDifficulty(ChallengeDifficulty.CATASTROPHE).size());
     }
 
     @Test

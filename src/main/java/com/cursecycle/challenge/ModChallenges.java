@@ -44,6 +44,7 @@ public class ModChallenges {
         ChallengeRegistry.register(new com.cursecycle.challenge.impl.BloodTributeChallenge());
         ChallengeRegistry.register(new com.cursecycle.challenge.impl.BuddingChallenge());
         ChallengeRegistry.register(new com.cursecycle.challenge.impl.MeteorShowerChallenge());
+        ChallengeRegistry.register(new com.cursecycle.challenge.impl.EarthquakeChallenge());
         ChallengeRegistry.register(new com.cursecycle.challenge.impl.StuckThrottleChallenge());
         ChallengeRegistry.register(new com.cursecycle.challenge.impl.LowGravityChallenge());
         ChallengeRegistry.register(new com.cursecycle.challenge.impl.SkeletonHunterChallenge());

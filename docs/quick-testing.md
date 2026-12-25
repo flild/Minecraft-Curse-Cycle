@@ -1,3 +1,15 @@
+# Быстрый запуск локальной сборки
+
+Для CurseForge-инстанции `C:\curseforge\minecraft\Instances\curse cuycle` можно запустить `Запустить-тест.bat` из корня проекта. Сценарий собирает мод офлайн, копирует `build\libs\curse-cycle-1.0.6.jar` в папку `mods` инстанции и открывает CurseForge. Если Minecraft уже запущен, сценарий остановится до сборки и попросит закрыть клиент.
+
+После открытия CurseForge запусти инстанцию `curse cuycle` и выбери последний мир в списке миров. Выйти из клиента перед следующим запуском сценария нужно, чтобы игра подхватила новый JAR.
+
+Пути можно изменить, если CurseForge установлен иначе:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Launch-CurseCycleTest.ps1 -InstancePath 'C:\путь\к\инстанции' -OverwolfPath 'C:\путь\к\OverwolfLauncher.exe'
+```
+
 # Быстрое тестирование испытаний
 
 [Документация](README.md) · [Все ID](challenges.md) · [Команды](commands.md)
